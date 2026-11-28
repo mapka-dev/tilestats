@@ -1,7 +1,24 @@
 import { readFileSync } from "node:fs";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, test } from "vitest";
 import { generateSchema } from "../../../scripts/schema.ts";
+import { resolveLimits } from "../limits.ts";
 import { VectorStatsSchema } from "../schema.ts";
+import { Stats } from "../stats.ts";
+import { normalize } from "../value.ts";
+
+const publishedSchema = JSON.parse(
+  readFileSync(new URL("../../../schema/vectorstats-1.json", import.meta.url), "utf8"),
+);
+const ajv = new Ajv2020({ allowUnionTypes: true });
+const validate = ajv.compile(publishedSchema);
+
+/** zod's verdict, after checking that the published JSON Schema gives the same one. */
+function verdict(value: unknown): boolean {
+  const zod = VectorStatsSchema.safeParse(value).success;
+  expect(validate(JSON.parse(JSON.stringify(value))), "JSON Schema agrees with zod").toBe(zod);
+  return zod;
+}
 
 const exactValues = { exact: true, distinct: 1, top: [["x", 1]] };
 const estimatedValues = { exact: false, distinct: 5000, examples: ["x"] };
@@ -16,7 +33,7 @@ const doc = (attribute: object) => ({
   version: 1,
   layers: [{ layer: "l", count: 1, geometry: {}, attributes: [attribute] }],
 });
-const accepts = (attribute: object) => VectorStatsSchema.safeParse(doc(attribute)).success;
+const accepts = (attribute: object) => verdict(doc(attribute));
 const numeric = { min: 1, max: 2, integer: true };
 
 describe("vectorstats schema", () => {
@@ -46,9 +63,47 @@ describe("vectorstats schema", () => {
     expect(accepts({ ...text, extra: 1 })).toBe(false);
     expect(accepts({ ...text, types: { date: 1 } })).toBe(false);
     expect(accepts({ ...text, values: { ...exactValues, extra: 1 } })).toBe(false);
-    expect(VectorStatsSchema.safeParse({ ...doc(text), extra: 1 }).success).toBe(false);
+    expect(verdict({ ...doc(text), extra: 1 })).toBe(false);
     const layer = { layer: "l", count: 1, geometry: { Multi: 1 }, attributes: [] };
-    expect(VectorStatsSchema.safeParse({ version: 1, layers: [layer] }).success).toBe(false);
+    expect(verdict({ version: 1, layers: [layer] })).toBe(false);
+  });
+
+  test("a missing values is rejected", () => {
+    const { values: _values, ...rest } = text;
+    expect(accepts(rest)).toBe(false);
+  });
+
+  test("outputs of every kind of attribute and count are valid", () => {
+    const v = (raw: unknown) => normalize(raw, 256) as NonNullable<ReturnType<typeof normalize>>;
+    const fill = (stats: Stats, zooms: number[] | null) => {
+      const layer = stats.layer("l");
+      layer.addFeature("Point", zooms);
+      const add = (name: string, raw: unknown) => layer.attribute(name)?.add(v(raw), zooms);
+      add("string", "a");
+      add("number", 1.5);
+      add("bigint", 2n ** 63n - 1n);
+      add("boolean", true);
+      add("json", { a: [1] });
+      add("mixed-number", "a");
+      add("mixed-number", 2);
+      add("mixed-bigint", "a");
+      add("mixed-bigint", 2n ** 62n + 1n);
+      add("mixed-none", "a");
+      add("mixed-none", true);
+      for (let i = 0; i < 6; i++) {
+        add("estimated", `e${i}`);
+      }
+    };
+    const small = resolveLimits({ maxDistinct: 3, maxTop: 3 });
+    const states = [new Stats(small, true), new Stats(small, false), new Stats(small, false)];
+    fill(states[0], [3, 4]);
+    fill(states[1], null);
+    const outputs = states.map((stats) => stats.vectorstats());
+    const types = outputs[0].layers[0].attributes.map((a) => a.type);
+    expect(new Set(types)).toEqual(new Set(["string", "number", "boolean", "json", "mixed"]));
+    for (const output of outputs) {
+      expect(verdict(output)).toBe(true);
+    }
   });
 
   test("an unknown type is rejected", () => {
@@ -95,11 +150,9 @@ describe("vectorstats schema", () => {
   });
 
   test("the committed JSON Schema is the generated one", () => {
-    const committed = readFileSync(
-      new URL("../../../schema/vectorstats-1.json", import.meta.url),
-      "utf8",
+    expect(readFileSync(new URL("../../../schema/vectorstats-1.json", import.meta.url), "utf8")).toBe(
+      generateSchema(),
     );
-    expect(committed).toBe(generateSchema());
   });
 });
 
@@ -109,7 +162,6 @@ describe("generated JSON Schema", () => {
     additionalProperties: boolean;
     required: string[];
     properties: Record<string, { const?: unknown; type?: unknown; additionalProperties?: boolean }>;
-    oneOf?: { required: string[] }[];
   };
   const attributes: Branch[] = schema.$defs.attribute.oneOf;
   const branch = (type: string) =>
@@ -139,12 +191,6 @@ describe("generated JSON Schema", () => {
     expect(branch("number").required).toEqual(expect.arrayContaining(["min", "max", "integer"]));
     expect(branch("mixed").required).not.toContain("min");
     expect(branch("number").properties.min.type).toContain("integer");
-  });
-
-  test("a mixed attribute has its range exactly when its types has number or bigint", () => {
-    const mixed = branch("mixed");
-    expect(mixed.oneOf).toHaveLength(2);
-    expect(mixed.oneOf?.[0].required).toEqual(["types", "min", "max", "integer"]);
   });
 
   test("values keep top and examples apart", () => {

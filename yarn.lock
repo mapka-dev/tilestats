@@ -670,6 +670,7 @@ __metadata:
     "@maplibre/mlt": "npm:1.3.0"
     "@types/node": "npm:^26"
     "@typescript/native": "npm:typescript@^7.0.2"
+    ajv: "npm:^8"
     conventional-changelog-conventionalcommits: "npm:^10.4.1"
     esbuild: "npm:^0.28.2"
     fast-check: "npm:^4.11.0"
@@ -1581,6 +1582,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"ajv@npm:^8":
+  version: 8.20.0
+  resolution: "ajv@npm:8.20.0"
+  dependencies:
+    fast-deep-equal: "npm:^3.1.3"
+    fast-uri: "npm:^3.0.1"
+    json-schema-traverse: "npm:^1.0.0"
+    require-from-string: "npm:^2.0.2"
+  checksum: 10c2/04ef881de466a2a2280e741504acea305307dfaf4f459211273f62c205b02421263e6389f27b01171f24521872c5d8d185e3ac6d948da08e2cb0328cc46c3abb
+  languageName: node
+  linkType: hard
+
 "ansi-regex@npm:^6.2.2":
   version: 6.6.0
   resolution: "ansi-regex@npm:6.6.0"
@@ -2007,6 +2020,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fast-deep-equal@npm:^3.1.3":
+  version: 3.1.3
+  resolution: "fast-deep-equal@npm:3.1.3"
+  checksum: 10c2/034ee8c1ebfedeb0a0ceee872d184aae9d0f2f3b5631dde09f25859e6dbb99d0db199fc2707362cac3c6c26eec8ef314c74590d17ff6fa6b81e7f3856fa1fa6b
+  languageName: node
+  linkType: hard
+
 "fast-string-truncated-width@npm:^3.0.2":
   version: 3.0.3
   resolution: "fast-string-truncated-width@npm:3.0.3"
@@ -2020,6 +2040,13 @@ __metadata:
   dependencies:
     fast-string-truncated-width: "npm:^3.0.2"
   checksum: 10c2/599513c1d15980ce94d08d24ce8d5c6032d8fead356fe5a7fe4864f13e5d3f2c00e39da6a13e769ba9e6d9cbba8ae9f092cceda7ce7e44e2f05bf29241238853
+  languageName: node
+  linkType: hard
+
+"fast-uri@npm:^3.0.1":
+  version: 3.1.9
+  resolution: "fast-uri@npm:3.1.9"
+  checksum: 10c2/3442a1d1d5624198979cf08d540b402351eb6a5c0276b520c607431eae2bd912acdc3839006c76034c64f392099391a55106e027b04fe2f91edc5abd62757cda
   languageName: node
   linkType: hard
 
@@ -2297,6 +2324,13 @@ __metadata:
   version: 5.0.0
   resolution: "json-parse-even-better-errors@npm:5.0.0"
   checksum: 10c2/e1db9f59a0eaa72e13de75f8737f9e74d28bf49618eda82a01569b9c40a8ed0d090dea3b90564b18309cb4ef093a67199fc8b8eb56bf92c00956327a17c3dbcd
+  languageName: node
+  linkType: hard
+
+"json-schema-traverse@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "json-schema-traverse@npm:1.0.0"
+  checksum: 10c2/2b9a90bf4345334a36e9d1142d5144c39eca33ab4ef019f903465aa25d4304d15a077a991b40a553c081d2fe8f76794c06149f2a9a266d25892ecde02e646fb7
   languageName: node
   linkType: hard
 
@@ -3068,6 +3102,13 @@ __metadata:
   version: 6.0.0
   resolution: "read-cmd-shim@npm:6.0.0"
   checksum: 10c2/f4b2f30ae088b43226e37ee26c1b605d7bf193b500d705828a2c9c4e5559f3307553ca41512578b6b8bab5599c54494abe3eca45e62316d181f9b1326388ce8e
+  languageName: node
+  linkType: hard
+
+"require-from-string@npm:^2.0.2":
+  version: 2.0.2
+  resolution: "require-from-string@npm:2.0.2"
+  checksum: 10c2/084665d3ae178ee59dce882afd6bf1952a519fadaa250623f740509d257e4a23fd5f7d7c3c003b2640e8ff77bdb74577d4fc16b87250697d4381872d3e413e68
   languageName: node
   linkType: hard
 
