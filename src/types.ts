@@ -34,3 +34,24 @@ export type VectorStatsAttribute = z.infer<typeof VectorStatsAttributeSchema>;
 export type VectorStatsLayer = z.infer<typeof VectorStatsLayerSchema>;
 
 export type VectorStats = z.infer<typeof VectorStatsSchema>;
+
+export interface Feature {
+  layer: string;
+  geometry: GeometryType | null;
+  properties: Record<string, Value>;
+}
+
+export type Input = string | URL | Iterable<Feature> | AsyncIterable<Feature>;
+
+export interface Sample {
+  fullMaxZoom: number;
+  perZoom: number;
+}
+
+export interface Options {
+  threads?: number;
+  sample?: false | Sample;
+  limits?: Partial<Limits>;
+  signal?: AbortSignal;
+  onProgress?: (progress: { done: number; total?: number }) => void;
+}
