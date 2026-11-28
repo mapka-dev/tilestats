@@ -15,4 +15,4 @@ await build({
   banner: { js: `/*!\n@maplibre/mlt\n\n${license}\n*/` },
   logLevel: "warning",
 });
-await writeFile(new URL("vendor/mlt.d.ts", root), 'export * from "@maplibre/mlt";\n');
+await writeFile(new URL("vendor/mlt.d.ts", root), "export * from \"@maplibre/mlt\";\n");

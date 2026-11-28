@@ -11,7 +11,8 @@ export function generateSchema(): string {
     override: ({ zodSchema, jsonSchema }) => {
       if (zodSchema === RawIntegerSchema) {
         jsonSchema.type = "integer";
-      } else if (Object.keys(jsonSchema).length === 0) {
+      }
+      else if (Object.keys(jsonSchema).length === 0) {
         throw new Error(`${zodSchema._zod.def.type} cannot be represented in JSON Schema`);
       }
     },
