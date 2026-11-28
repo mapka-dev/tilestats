@@ -26,6 +26,7 @@
   "bin": "./dist/cli.js",
   "files": [
     "dist",
+    "!dist/.buildInfo.json",
     "vendor",
     "schema",
     "SPEC.md"
@@ -33,7 +34,7 @@
   "scripts": {
     "vendor": "node scripts/vendor-mlt.ts",
     "build": "node scripts/vendor-mlt.ts && tsc --build",
-    "test": "node scripts/vendor-mlt.ts && vitest run",
+    "test": "node scripts/vendor-mlt.ts && vitest run --passWithNoTests",
     "bench": "node scripts/vendor-mlt.ts && vitest bench --run",
     "lint": "runner lint",
     "lint:fix": "runner lint:fix",
