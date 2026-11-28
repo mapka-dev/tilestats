@@ -7,7 +7,7 @@ JSON Schema at `@mapka/tilestats/schema/vectorstats-1.json`.
 
 - Reads `.pmtiles` and `.mbtiles` archives with MVT or MLT tiles, and any iterable of features.
 - Streams: one tile at a time on one thread, in memory bounded by the limits, not by the size of the archive.
-- 64-bit integers stay exact.
+- 64-bit integers from MLT tiles and feature streams stay exact.
 
 Requires Node 26 or newer.
 
@@ -75,6 +75,63 @@ await tilestats("poland.pmtiles", {
   is `false` and the distinct count is an estimate (HyperLogLog).
 
 Invalid options reject with a `TypeError` naming each bad option.
+
+## Output
+
+The output is one JSON document, the same for both inputs apart from how counts are written:
+
+```json
+{
+  "version": 1,
+  "counts": "zoom",
+  "layers": [{
+    "layer": "transportation",
+    "count": { "4": 812, "14": 1234567 },
+    "geometry": { "Point": 0, "LineString": 1200000, "Polygon": 34567 },
+    "attributes": [{
+      "attribute": "class",
+      "present": { "4": 812, "14": 1234000 },
+      "type": "string",
+      "types": { "string": 1234000, "number": 0, "bigint": 0, "boolean": 0 },
+      "values": { "exact": true, "distinct": 23, "top": [["motorway", 50211], ["primary", 40000]] }
+    }]
+  }]
+}
+```
+
+| Key | On | Meaning |
+|---|---|---|
+| `version` | document | Always `1`. |
+| `counts` | document | `"zoom"` for an archive, `"total"` for features: the shape of every `count` and `present`. |
+| `layers` | document | One entry per layer, sorted by name. |
+| `count` | layer | Features in the layer. |
+| `geometry` | layer | Features per geometry type, Multi* folded into the single type. |
+| `attributes` | layer | One entry per attribute, sorted by name, at most `maxAttributes`. |
+| `present` | attribute | Features that carry a value for the attribute. |
+| `type` | attribute | The kind of the attribute, see below. |
+| `types` | attribute | Values per JSON type: `string`, `number`, `bigint`, `boolean`. |
+| `min`, `max` | attribute | The numeric range, on `integer`, `number` and `mixed-numeric`. |
+| `integer` | attribute | Whether every numeric value is an integer, on `mixed-numeric`. |
+| `values` | attribute | The distinct values: exact counts or an estimate. |
+
+`type` tells what the values are and which keys the attribute has:
+
+| `type` | Values |
+|---|---|
+| `string` | only strings |
+| `boolean` | only booleans |
+| `integer` | only numbers and bigints, all integers |
+| `number` | only numbers and bigints, at least one not an integer |
+| `mixed` | more than one kind, none numeric |
+| `mixed-numeric` | more than one kind, numbers among them |
+
+`values` is exact while an attribute has at most `maxDistinct` distinct values: `distinct` is the true count and `top`
+holds the `maxTop` most frequent as `[value, count]` pairs. Past the limit `exact` is `false`, `distinct` is a
+HyperLogLog estimate, and `examples` holds the `maxExamples` smallest values instead of `top`.
+
+`null`, missing keys, `NaN`, the infinities, objects and arrays are absent: not a value and not counted in `present`.
+Every key is always present where its shape names it, and no other keys appear. [SPEC.md](SPEC.md) defines all of it,
+and `@mapka/tilestats/schema/vectorstats-1.json` is the JSON Schema (draft 2020-12) every document validates against.
 
 ### What `count` means
 
