@@ -61,8 +61,8 @@ package.json, lerna.json, biome.json, tsconfig.json, vitest.config.ts, runner.co
 .yarnrc.yml, .node-version, .gitignore, LICENSE, README.md, SPEC.md, .github/workflows/{checks,publish}.yaml
 schema/vectorstats-1.json
 scripts/vendor-mlt.ts            esbuild bundle of @maplibre/mlt → vendor/mlt.js (+ vendor/mlt.d.ts)
-scripts/bench.ts                 timing per thread count vs basemap/osm/tilestats.mjs
-scripts/bench-mvt.ts             custom MVT reader vs @mapbox/vector-tile
+bench/archive.bench.ts           vitest bench: threads 1…N vs basemap/osm/tilestats.mjs
+bench/mvt.bench.ts               vitest bench: custom MVT reader vs @mapbox/vector-tile
 vendor/                          generated, gitignored, published
 src/
   index.ts                       public exports
@@ -134,7 +134,8 @@ Tests sit next to their source as `*.test.ts`.
 
   `git init` in `Mapka/tilestats` on branch `master` (the spec and this plan are already there). Copy from
   `Mapka/sdk`, adapted: `.yarnrc.yml` (same keys, yarn 4.18), `.gitignore` (+ `vendor/`), `biome.json` extending
-  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `include: ["src/**/*.test.ts"]`, `runner.config.ts` with
+  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `test.include: ["src/**/*.test.ts"]` and
+  `test.benchmark.include: ["bench/**/*.bench.ts"]`, `runner.config.ts` with
   `lint`, `check`, `build`, `build:watch` tasks, `lerna.json` (sdk's, with `changelogHeaderMessage: "## @mapka/tilestats"`
   and `packages: ["."]`), `.github/workflows/checks.yaml` and `publish.yaml` (sdk's, Node `26`, no `Styles` step),
   Apache-2.0 `LICENSE`, `.node-version` `26.13.1`.
@@ -144,7 +145,8 @@ Tests sit next to their source as `*.test.ts`.
   `mapka-dev/tilestats`, `exports`: `"."` → `{ "types": "./dist/index.d.ts", "default": "./dist/index.js" }` and
   `"./schema/vectorstats-1.json": "./schema/vectorstats-1.json"`, `bin: { "tilestats": "./dist/cli.js" }`,
   `files: ["dist", "vendor", "schema", "SPEC.md"]`, scripts `vendor: node scripts/vendor-mlt.ts`,
-  `build: node scripts/vendor-mlt.ts && tsc --build`, `test: node scripts/vendor-mlt.ts && vitest run`, `lint`, `check`.
+  `build: node scripts/vendor-mlt.ts && tsc --build`, `test: node scripts/vendor-mlt.ts && vitest run`,
+  `bench: node scripts/vendor-mlt.ts && vitest bench --run`, `lint`, `check`.
   No `dependencies`. devDependencies: sdk's (Biome, biome-config, runner, lerna-lite trio, `@typescript/native`, the
   `typescript` alias, conventional-changelog, husky, lint-staged) plus `@chyzwar/tsconfig`, `vitest`, `fast-check`,
   `ajv`, `esbuild`, `pbf`, `@mapbox/vector-tile`, `@maplibre/mlt@1.3.0`, `@types/node@^26`. lerna-lite strips
@@ -898,24 +900,33 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 13: README, benchmarks and the MVT reader check
 
 **Files:**
-- Create: `README.md`, `scripts/bench.ts`, `scripts/bench-mvt.ts`
+- Create: `README.md`, `bench/archive.bench.ts`, `bench/mvt.bench.ts`
 
 **Interfaces:**
-- `bench.ts <archive>...`: for each archive and `threads` in `[1, 4, 8, 16, availableParallelism()]`, wall time of
-  `tilestats(path, { threads })`; plus the wall time of `node ../basemap/osm/tilestats.mjs <archive>` when that
-  script exists; prints a table; checks that the attribute names per layer equal those of the old script's output.
-- `bench-mvt.ts <mvt-archive>`: decodes the same 5,000 tiles (decompressed up front) with `addMvtTile` and with
-  `@mapbox/vector-tile` plus the old script's property loop; prints tiles per second for each.
+- Both files use `bench` and `describe` from `vitest` and run with `yarn bench`. Archives come from the environment:
+  `TILESTATS_BENCH_MVT` (an MVT archive) and `TILESTATS_BENCH_ARCHIVES` (comma-separated). A file whose variable is
+  unset skips its suite with `describe.skip`, so `yarn bench` without data is a no-op, not a failure.
+- `archive.bench.ts`: per archive, one `bench` per `threads` in `[1, 4, 8, 16, availableParallelism()]` running
+  `tilestats(path, { threads })`, plus one running `node ../basemap/osm/tilestats.mjs <archive>` (via `execFile`)
+  when that script exists. Options `{ iterations: 1, warmupIterations: 0, time: 0 }`: one run per case is enough at
+  these durations. A `beforeAll` checks that the attribute names per layer equal those of the old script's output
+  and throws if they differ.
+- `mvt.bench.ts`: in `beforeAll`, read and decompress the first 5,000 tiles of `TILESTATS_BENCH_MVT` through
+  `openSource`; then two benches over that set: `addMvtTile` into a fresh `Stats`, and `@mapbox/vector-tile` plus the
+  old script's property loop (`Object.entries(feature.properties)` per feature into the same `Stats` sink).
 
 - [ ] **Step 1: Write `README.md`**: install, the two usage forms, widening (`Stats.merge`/`fromJSON`), options, CLI,
-  what `count` means for archives versus features, reading bigints exactly, a link to `SPEC.md`, Node ≥ 26.
-- [ ] **Step 2: Run** `node scripts/bench-mvt.ts ../basemap/osm/poland.pmtiles` (use whichever Poland archive is MVT;
-  check with `pmtiles show`). Expected: `addMvtTile` faster. **If it is not faster, stop and report** to the user: the
-  spec makes the custom reader conditional on this.
-- [ ] **Step 3: Run** `node scripts/bench.ts ../basemap/osm/poland.pmtiles ../basemap/osm/poland-mlt.pmtiles`.
-  Expected: attribute names match; record the table in the PR description. If any thread count is slower than the
-  old script's 18 s on 16 threads, report it with the numbers instead of tuning blindly.
-- [ ] **Step 4: Commit** `docs: README and benchmarks`.
+  what `count` means for archives versus features, reading bigints exactly, a link to `SPEC.md`, Node ≥ 26, and how
+  to run the benchmarks.
+- [ ] **Step 2: Write both bench files.** Run `yarn bench` with no variables set — expected: both suites skipped,
+  exit 0.
+- [ ] **Step 3: Run** `TILESTATS_BENCH_MVT=../basemap/osm/poland.pmtiles yarn bench bench/mvt.bench.ts` (use
+  whichever Poland archive is MVT; check with `pmtiles show`). Expected: `addMvtTile` faster in the summary. **If it
+  is not faster, stop and report** to the user: the spec makes the custom reader conditional on this.
+- [ ] **Step 4: Run** `TILESTATS_BENCH_ARCHIVES=../basemap/osm/poland.pmtiles,../basemap/osm/poland-mlt.pmtiles yarn bench bench/archive.bench.ts`.
+  Expected: the attribute check passes; record the summary table in the PR description. If any thread count is
+  slower than the old script's 18 s on 16 threads, report it with the numbers instead of tuning blindly.
+- [ ] **Step 5: Commit** `docs: README and benchmarks`.
 
 ---
 

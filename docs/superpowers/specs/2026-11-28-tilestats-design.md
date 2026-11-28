@@ -387,7 +387,7 @@ inside `node_modules`.
 - Output with `threads: 1` equals output with several threads on every fixture.
 - Dispatch: each extension reaches its source, unknown extensions and non-iterables are rejected, a features-only
   call does not load the tile sources or decoders.
-- A benchmark script, not run in CI, over `basemap/osm/poland.pmtiles` and `poland-mlt.pmtiles`, reporting time per
+- `vitest bench` suites, not run in CI, over `basemap/osm/poland.pmtiles` and `poland-mlt.pmtiles`, reporting time per
   thread count against `tilestats.mjs`. The attribute names must match `tilestats.mjs` exactly.
 
 ## Left to the builder
