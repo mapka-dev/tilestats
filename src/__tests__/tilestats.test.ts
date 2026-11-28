@@ -13,12 +13,21 @@ describe("tilestats", () => {
   });
 
   test("a non-file URL is rejected", async () => {
-    await expect(tilestats(new URL("https://example.com/a.pmtiles"))).rejects.toThrow(/Unsupported input/);
+    await expect(tilestats(new URL("https://example.com/a.pmtiles"))).rejects.toThrow(
+      /Unsupported input/,
+    );
   });
 
-  test.each(["a.pmtiles", "A.MBTiles"])("%s dispatches to its archive reader", async (path) => {
-    await expect(tilestats(path)).rejects.toThrow(/not implemented/);
-    await expect(tilestats(pathToFileURL(`/tmp/${path}`))).rejects.toThrow(/not implemented/);
+  test("an .mbtiles path dispatches to its archive reader", async () => {
+    await expect(tilestats("A.MBTiles")).rejects.toThrow(/not implemented/);
+    await expect(tilestats(pathToFileURL("/tmp/a.mbtiles"))).rejects.toThrow(/not implemented/);
+  });
+
+  test("a .pmtiles path dispatches to its archive reader", async () => {
+    await expect(tilestats("/nonexistent/a.pmtiles")).rejects.toThrow(/\/nonexistent\/a\.pmtiles/);
+    await expect(tilestats(pathToFileURL("/nonexistent/A.PMTiles"))).rejects.toThrow(
+      /\/nonexistent\/A\.PMTiles/,
+    );
   });
 
   test("non-iterables are rejected", async () => {
@@ -39,9 +48,19 @@ describe("tilestats", () => {
     const entry = fileURLToPath(new URL("../index.ts", import.meta.url));
     const code = `const { tilestats } = await import(${JSON.stringify(entry)});
       await tilestats([{ layer: "a", geometry: "Point", properties: { x: 1 } }]);`;
-    const { stdout } = await run(process.execPath, ["--import", hook, "--input-type=module", "-e", code]);
+    const { stdout } = await run(process.execPath, [
+      "--import",
+      hook,
+      "--input-type=module",
+      "-e",
+      code,
+    ]);
     const urls = stdout.split("\n").filter((line) => line.startsWith("RESOLVED "));
     expect(urls.some((url) => url.endsWith("/src/stats/stats.ts"))).toBe(true);
-    expect(urls.filter((url) => /\/(decode|run)\/|sources\/(pmtiles|mbtiles|source)|vendor\/mlt/.test(url))).toEqual([]);
+    expect(
+      urls.filter((url) =>
+        /\/(decode|run)\/|sources\/(pmtiles|mbtiles|source)|vendor\/mlt/.test(url),
+      ),
+    ).toEqual([]);
   });
 });
