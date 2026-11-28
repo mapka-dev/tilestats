@@ -145,6 +145,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@commander-js/extra-typings@npm:^15.1.0":
+  version: 15.1.0
+  resolution: "@commander-js/extra-typings@npm:15.1.0"
+  peerDependencies:
+    commander: ~15.1.0
+  checksum: 10c2/587e2dc66a55d803c926a6e2ff22366b930da2c5e278f34942f1c90cb8479a5a401664f47d1f2264c70e56361087ce984748265a2e19c0b4b763912ac49d887e
+  languageName: node
+  linkType: hard
+
 "@conventional-changelog/git-client@npm:^3.1.2, @conventional-changelog/git-client@npm:^3.2.0":
   version: 3.2.0
   resolution: "@conventional-changelog/git-client@npm:3.2.0"
@@ -662,6 +671,7 @@ __metadata:
     "@chyzwar/biome-config": "npm:^0.4.4"
     "@chyzwar/runner": "npm:^0.14.2"
     "@chyzwar/tsconfig": "npm:^0.4.0"
+    "@commander-js/extra-typings": "npm:^15.1.0"
     "@lerna-lite/cli": "npm:^5.8.0"
     "@lerna-lite/list": "npm:^5.8.0"
     "@lerna-lite/publish": "npm:^5.8.0"
@@ -670,14 +680,16 @@ __metadata:
     "@maplibre/mlt": "npm:1.3.0"
     "@types/node": "npm:^26"
     "@typescript/native": "npm:typescript@^7.0.2"
-    ajv: "npm:^8"
+    ajv: "npm:^8.20.0"
+    commander: "npm:^15.1.0"
     conventional-changelog-conventionalcommits: "npm:^10.4.1"
+    distillate: "npm:0.19.3"
     esbuild: "npm:^0.28.2"
     fast-check: "npm:^4.11.0"
     husky: "npm:^9.1.7"
     lint-staged: "npm:^17.6.0"
-    murmurhash: "npm:2.0.1"
-    pbf: "npm:^5.2.0"
+    pbf: "npm:^5.2.1"
+    pmtiles: "npm:^4.5.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     vite: "npm:^8.3.7"
     vitest: "npm:^5.1.0"
@@ -1582,7 +1594,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ajv@npm:^8":
+"ajv@npm:^8.20.0":
   version: 8.20.0
   resolution: "ajv@npm:8.20.0"
   dependencies:
@@ -1719,6 +1731,13 @@ __metadata:
   version: 8.0.0
   resolution: "cmd-shim@npm:8.0.0"
   checksum: 10c2/d6a0097e4e75ce78e1371317279769414023a5573959f42784a3ef74e51587e6dbc948999de44d5d06532b4ffb8e2b94bf3cfbfc84282349a8bb0bd49b3d9da9
+  languageName: node
+  linkType: hard
+
+"commander@npm:^15.1.0":
+  version: 15.1.0
+  resolution: "commander@npm:15.1.0"
+  checksum: 10c2/49088d9bbddad63b32e916f4060c17db1d5057185e7f09330aad7cec0dce533702706857464ae6ba32433166f5dd6524e983ca91122c171bebb0fac36cbe1268
   languageName: node
   linkType: hard
 
@@ -1859,6 +1878,13 @@ __metadata:
   version: 2.1.2
   resolution: "detect-libc@npm:2.1.2"
   checksum: 10c2/9cf493fed9708936ef39369c84bc6188294f2bdf8223e62b6c85b0b2e58823d65ee140b6e8c3e4b846a0d5b5c049de1865130604bb4c5097b9e235eec5abb4cc
+  languageName: node
+  linkType: hard
+
+"distillate@npm:0.19.3":
+  version: 0.19.3
+  resolution: "distillate@npm:0.19.3"
+  checksum: 10c2/7e8aeee9c104e4876d9a03608a302d32602879f4bf1a1fc728679e9a89b47640c835808551e2617775f9bd75328136b5f1ef3fe931fa8e074fe8cc883a7282a1
   languageName: node
   linkType: hard
 
@@ -2077,6 +2103,13 @@ __metadata:
     picomatch:
       optional: true
   checksum: 10c2/9771a58ae9ea22a1856aca04b981a7c884ab855e4ce90a0ba197ef1088896a6b9f86a6e0690ce5ee4bd2f67787ce34c39b4caa191f3e03ef3b985bd2e6828b7c
+  languageName: node
+  linkType: hard
+
+"fflate@npm:^0.8.2":
+  version: 0.8.3
+  resolution: "fflate@npm:0.8.3"
+  checksum: 10c2/b32faa2318d340771b89a24fa515735f30ea8cd064acd9e9d82665b89493711a0bd31b050a0832f74a58ecd64e2f38c976bc0fabae09171f372c50a91273e076
   languageName: node
   linkType: hard
 
@@ -2692,13 +2725,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"murmurhash@npm:2.0.1":
-  version: 2.0.1
-  resolution: "murmurhash@npm:2.0.1"
-  checksum: 10c2/f9c57140815436bf528a148cedb7e92b9974b00093b42534ed64fc21e7e9ba43871768eef690b69d3ff805ab17c5afa17a5f0efc2e0f38237df90e1b175ea3a7
-  languageName: node
-  linkType: hard
-
 "mute-stream@npm:^3.0.0":
   version: 3.0.0
   resolution: "mute-stream@npm:3.0.0"
@@ -2988,14 +3014,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"pbf@npm:^5.0.0, pbf@npm:^5.2.0":
-  version: 5.2.0
-  resolution: "pbf@npm:5.2.0"
+"pbf@npm:^5.0.0, pbf@npm:^5.2.1":
+  version: 5.2.1
+  resolution: "pbf@npm:5.2.1"
   dependencies:
     protocol-buffers-schema: "npm:^3.6.1"
   bin:
     pbf: bin/pbf
-  checksum: 10c2/95801e7788d162b91850de3722a4df60d750e1adc56e56d4fb2349b28accf6432ed40d94436b244035c8cd29f2d2e2433d332bcd40dd328f87784899513aecc0
+  checksum: 10c2/1100d2c7bddbf26063e887ed56b390b5c191dd094fb0d1b64f51cacaa92d72a62e800565d25b60a3381e683109d4ce394c474ca6ccad995d69048df4dfb91d70
   languageName: node
   linkType: hard
 
@@ -3019,6 +3045,15 @@ __metadata:
   dependencies:
     find-up: "npm:^4.0.0"
   checksum: 10c2/0a72df3622b61d3c9b64346e70959cc54c62f806df4aae14e2be87c939456f775dd107640b6e63b55dad10b55105034aa6243287b21e46e18aeb58c16677b33b
+  languageName: node
+  linkType: hard
+
+"pmtiles@npm:^4.5.0":
+  version: 4.5.0
+  resolution: "pmtiles@npm:4.5.0"
+  dependencies:
+    fflate: "npm:^0.8.2"
+  checksum: 10c2/d43a4658d9217de89a26f4c65c2f0e22560a78d3503e120a260dfda9bd58af58c59519b1578337c7bf76238bc6c7b00888ad9dc12370814a398199939181f1a6
   languageName: node
   linkType: hard
 

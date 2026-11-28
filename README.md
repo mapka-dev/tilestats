@@ -6,8 +6,7 @@ values, in a JSON format written for people and for AI agents. The format is def
 JSON Schema at `@mapka/tilestats/schema/vectorstats-1.json`.
 
 - Reads `.pmtiles` and `.mbtiles` archives with MVT or MLT tiles, and any iterable of features.
-- Decodes tiles in worker threads. The result is identical for any thread count.
-- Statistics merge: compute them in parts, in several processes or over several days, and combine them.
+- Streams: one tile at a time on one thread, in memory bounded by the limits, not by the size of the archive.
 - 64-bit integers stay exact.
 
 Requires Node 26 or newer.
@@ -25,8 +24,7 @@ From an archive:
 ```ts
 import { tilestats } from "@mapka/tilestats";
 
-const stats = await tilestats("poland.pmtiles", { threads: 8 });
-const { layers } = stats.vectorstats();
+const { layers } = await tilestats("poland.pmtiles");
 
 for (const layer of layers) {
   console.log(layer.layer, layer.count, layer.attributes.length);
@@ -43,54 +41,48 @@ const features = [
   { layer: "poi", geometry: "Point", properties: { class: "bar" } },
 ];
 
-const stats = await tilestats(features);
-console.log(JSON.stringify(stats.vectorstats(), null, 2));
+console.log(JSON.stringify(await tilestats(features), null, 2));
 ```
 
-`tilestats` resolves to a `Stats`. `stats.vectorstats()` is the public document of [SPEC.md](SPEC.md).
+`tilestats` resolves to the document of [SPEC.md](SPEC.md): a `VectorStats<"zoom">` for an archive and a
+`VectorStats<"total">` for features. Every attribute is a discriminated union on `type`, so narrowing it tells
+TypeScript which of `min`, `max` and `integer` exist.
+
+```ts
+for (const attribute of layer.attributes) {
+  switch (attribute.type) {
+    case "integer":
+    case "number":
+      console.log(attribute.attribute, attribute.min, attribute.max);
+      break;
+    case "mixed-numeric":
+      console.log(attribute.attribute, attribute.min, attribute.max, attribute.integer);
+      break;
+  }
+}
+```
 
 ### Options
 
 ```ts
 await tilestats("poland.pmtiles", {
-  threads: 8,                                // default: os.availableParallelism(); archives only
-  sample: { fullMaxZoom: 10, perZoom: 20_000 }, // or false (default)
-  limits: { maxDistinct: 5000 },             // see below
-  signal: AbortSignal.timeout(60_000),
-  onProgress: ({ done, total }) => console.error(done, total),
+  limits: { maxDistinct: 5000 },                       // see below
 });
 ```
 
-- `sample` decodes every tile up to `fullMaxZoom` and an even selection of `perZoom` tiles for each higher zoom. It
-  finds nearly every attribute in a fraction of the time, and counts then cover the sampled tiles only.
 - `limits` and their defaults: `maxAttributes` 1000 per layer, `maxDistinct` 1000 values kept per attribute,
   `maxTop` 100 top values, `maxExamples` 10, `maxStringLength` 256. Past a limit the output says so: `values.exact`
   is `false` and the distinct count is an estimate (HyperLogLog).
 
+Invalid options reject with a `TypeError` naming each bad option.
+
 ### What `count` means
 
-From an archive, `count` and each attribute's `present` are objects keyed by zoom: the number of features in the tiles
-of that zoom. A feature that is split across tiles counts once per tile, so a count is not a number of map objects.
-From features, `count` and `present` are plain numbers of rows. See [SPEC.md](SPEC.md).
-
-### Widening and merging
-
-Statistics from separate runs combine without re-reading the data:
-
-```ts
-import { Stats, tilestats } from "@mapka/tilestats";
-
-const a = await tilestats("part-1.pmtiles");
-const b = await tilestats("part-2.pmtiles");
-
-const merged = Stats.merge(a, b); // same as one pass over both
-
-const saved = JSON.stringify(merged);               // toJSON(): the lossless working state
-const restored = Stats.fromJSON(JSON.parse(saved)); // continue later, merge more
-```
-
-`Stats.merge` is associative and commutative, and both inputs need the same limits. `toJSON()` is the state to store;
-`vectorstats()` is the report to publish.
+The document says which kind of input it came from in `counts`. With `"zoom"` (an archive), `count` and each
+attribute's `present` are objects keyed by zoom: the number of features in all tiles of that zoom. A feature that is
+split across tiles counts once per tile, so a count is not a number of map objects, and a tile stored once but used at
+many addresses (ocean, land fill) counts at every address. With `"total"` (features), they
+are plain numbers of rows. See [SPEC.md](SPEC.md).
 
 ### Reading bigints exactly
 
@@ -109,39 +101,15 @@ const document = JSON.parse(text, (key, value, context) =>
 
 ```sh
 npx tilestats poland.pmtiles > vectorstats.json
-npx tilestats poland.mbtiles --threads 4 --sample
-npx tilestats poland.pmtiles --metadata > metadata.json
 ```
 
-- `--threads N` worker threads, default all cores.
-- `--sample` decode a sample of the tiles, see `sample` above.
-- `--metadata` print the archive's own metadata with a `vectorstats` key added, instead of the bare document. Any
-  existing `tilestats` key is dropped.
+- `-h, --help` and `-V, --version`.
 
-Progress goes to stderr, JSON to stdout.
+JSON goes to stdout. A bad argument or option exits with code 1 and says which one.
 
 ## Benchmarks
 
-The benchmarks run on your archives and are skipped without them:
-
-```sh
-# MVT decoder against @mapbox/vector-tile on the first 5,000 tiles
-TILESTATS_BENCH_MVT=poland.pmtiles yarn bench bench/mvt.bench.ts
-
-# whole-archive runs at 1, 4, 8, 16 and all threads
-TILESTATS_BENCH_ARCHIVES=poland.pmtiles,poland-mlt.pmtiles yarn bench bench/archive.bench.ts
-```
-
-Measured on 2026-11-28, AMD Ryzen 7 5800X (8 cores, 16 threads), whole Poland archives from Planetiler, one run per
-case:
-
-| Archive | 1 thread | 4 threads | 8 threads | 16 threads | previous script |
-| --- | --- | --- | --- | --- | --- |
-| `poland.pmtiles` (MVT) | 64.3 s | 11.5 s | 7.5 s | 7.5 s | 13.4 s |
-| `poland-mlt.pmtiles` (MLT) | 111.4 s | 24.7 s | 18.2 s | 17.5 s | 20.8 s |
-
-The MVT reader decodes the first 5,000 tiles of `poland.pmtiles` in 8.3 s against 12.2 s for `@mapbox/vector-tile`
-with a per-feature property loop.
+To be measured again for the single-threaded streaming reader.
 
 ## License
 

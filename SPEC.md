@@ -13,30 +13,39 @@ validates against it.
 ```json
 {
   "version": 1,
+  "counts": "zoom",
   "layers": [{
     "layer": "transportation",
     "count": { "4": 812, "10": 96000, "14": 1234567 },
-    "geometry": { "LineString": 1200000, "Polygon": 34567 },
+    "geometry": { "Point": 0, "LineString": 1200000, "Polygon": 34567 },
     "attributes": [{
       "attribute": "class",
       "present": { "4": 812, "10": 96000, "14": 1234000 },
       "type": "string",
-      "types": { "string": 1234000 },
+      "types": { "string": 1234000, "number": 0, "bigint": 0, "boolean": 0 },
       "values": { "exact": true, "distinct": 23, "top": [["motorway", 50211], ["primary", 40000]] }
     }, {
       "attribute": "layer",
       "present": { "12": 30000, "14": 52000 },
-      "type": "number",
-      "types": { "number": 52000 },
+      "type": "integer",
+      "types": { "string": 0, "number": 52000, "bigint": 0, "boolean": 0 },
       "min": -2,
       "max": 5,
-      "integer": true,
       "values": { "exact": true, "distinct": 9, "top": [[0, 40000], [1, 9000]] }
+    }, {
+      "attribute": "maxspeed",
+      "present": { "14": 49200 },
+      "type": "mixed-numeric",
+      "types": { "string": 1200, "number": 48000, "bigint": 0, "boolean": 0 },
+      "min": 5,
+      "max": 140,
+      "integer": true,
+      "values": { "exact": true, "distinct": 31, "top": [[50, 20000], [30, 9000], ["signals", 800]] }
     }, {
       "attribute": "name",
       "present": { "8": 9000, "14": 640000 },
       "type": "string",
-      "types": { "string": 640000 },
+      "types": { "string": 649000, "number": 0, "bigint": 0, "boolean": 0 },
       "values": { "exact": false, "distinct": 182000, "examples": ["Aleja Jana Pawła II", "Aleje Jerozolimskie"] }
     }]
   }]
@@ -45,28 +54,36 @@ validates against it.
 
 ## Document
 
-The document is an object with exactly `version` (the number `1`) and `layers`, an array of layers. No other keys
-appear, at any level.
+The document is an object with exactly `version` (the number `1`), `counts` and `layers`, an array of layers. No other
+keys appear, at any level, and every key a shape names is always present: nothing is optional.
+
+`counts` is `"zoom"` for an archive of tiles and `"total"` for a stream of features. It fixes the shape of every
+`count` and `present` in the document, see below.
 
 Each layer has `layer` (its name), `count`, `geometry` and `attributes`. Each attribute has `attribute` (its name),
-`present`, `type`, `types`, then `min`, `max` and `integer` where `type` allows them, then `values`, in that order.
+`present`, `type`, `types`, then `min` and `max` and `integer` where `type` has them, then `values`, in that order.
 
-`type` is the kind of the attribute and the discriminator of its shape: `string`, `number`, `boolean` or `json` when
-every value has that kind (numbers and bigints are both `number`), else `mixed`. A `number` attribute always has `min`,
-`max` and `integer`. A `mixed` attribute has them exactly when `types` has `number` or `bigint`. `string`, `boolean`
-and `json` attributes never have them.
+`type` is the kind of the attribute and the discriminator of its shape. Numbers and bigints are both numeric.
+
+| `type`          | values                                            | range keys               |
+|-----------------|---------------------------------------------------|--------------------------|
+| `string`        | only strings                                      | none                     |
+| `boolean`       | only booleans                                     | none                     |
+| `integer`       | only numerics, every one an integer               | `min`, `max`             |
+| `number`        | only numerics, at least one not an integer        | `min`, `max`             |
+| `mixed`         | more than one kind, none numeric                  | none                     |
+| `mixed-numeric` | more than one kind, numerics among them           | `min`, `max`, `integer`  |
 
 ## Layer count and attribute present
 
 `count` (features of the layer) and `present` (features carrying the attribute) are the only per-zoom numbers.
 
-- From tiles, each is an object keyed by zoom, ascending, with the zoom as a decimal string. The value is the number
-  of features in the tiles of that zoom. A feature split across tiles counts once per tile, but only within its zoom.
-  The keys of `present` are the zooms the attribute appears at.
-- From features, each is a plain number of rows.
-
-Which form a reader gets tells it which kind of input it was. There is no separate label. A layer without features
-from tiles has `count` `{}`.
+- With `counts` `"zoom"` (tiles), each is an object keyed by zoom, ascending, with the zoom as a decimal string. The
+  value is the number of features in all tiles of that zoom. A feature split across tiles counts once per tile. Every
+  tile counts: an archive that stores one tile and uses it at many addresses (ocean, land fill) counts its features
+  once per address, as a map shows them. The keys of `present` are the zooms the attribute appears at. A layer
+  without features has `count` `{}`.
+- With `counts` `"total"` (features), each is a plain number of rows.
 
 ## Totals
 
@@ -75,20 +92,31 @@ Every other count is a total over the whole input, summed over zooms for tiles: 
 
 ## geometry
 
-An object with the number of features per type: `Point`, `LineString`, `Polygon`. Multi geometries are folded into
-their single form. Types never seen are absent, and so are features without geometry.
+An object with the number of features per type, always all three of `Point`, `LineString` and `Polygon`, `0` for a
+type never seen. Multi geometries are folded into their single form. Features without geometry are not counted here.
 
 ## types
 
-Present on every attribute: it is where a reader tells bigints from numbers. An object with the number of values per type among `string`, `number`, `bigint`, `boolean` and `json`. Types never
-seen are absent. `null` and missing values count as absent, not as a type.
+Present on every attribute: it is where a reader tells bigints from numbers. An object with the number of values per
+type, always all four of `string`, `number`, `bigint` and `boolean`, `0` for a type never seen.
+
+## Absent values
+
+`null`, a missing key, `NaN` and the infinities are absent: not a value, not a type, not counted in `present`. Tiles
+cannot tell `null` from missing, so a feature stream does not either. Objects and arrays in a feature stream are absent
+too: version 1 has statistics for scalar values only. Per zoom, `count` minus `present` is the number of
+features without the attribute.
 
 ## bigint
 
 A `bigint` is an integer outside the safe range, beyond plus or minus 2^53 - 1, that arrived as an exact 64-bit
-integer. The type follows the value, not the wire encoding: a 64-bit integer inside the safe range is a `number`, so
-the same data encoded in two tile formats gives the same statistics. A JavaScript `number` is always a `number`, even
-when it is a large integer.
+integer. The type follows the value, not the wire encoding: a 64-bit integer inside the safe range counts as `number`
+in `types`, so the same data encoded in two tile formats gives the same statistics. A JavaScript `number` always
+counts as `number`, even when it is a large integer. An attribute of bigints alone has `type` `integer`.
+
+Exact 64-bit integers come from MLT tiles and from feature streams. MVT tiles are read with `@mapbox/vector-tile`, which
+reads every integer as a JavaScript `number`: an MVT integer outside the safe range is the nearest double and counts as
+`number`.
 
 In the JSON text a bigint is a JSON number with all its digits, for example `9223372036854775807`. The file is exact.
 A reader using plain `JSON.parse` gets the nearest double, `9223372036854776000`, which is enough for most uses. A
@@ -107,13 +135,6 @@ Integers inside the safe range stay numbers. A JavaScript `number` of magnitude 
 digits (below 10^21, where JavaScript switches to exponent notation), so the reviver turns it into a `bigint` too, and
 `types` is what tells a bigint from a number.
 
-## json
-
-`json` values are objects and arrays, such as map columns of a tile and dataset properties holding JSON. Each is
-counted as its canonical JSON text: no whitespace, object keys sorted by code unit at every level, so equal values
-count as one whatever their key order. In `top` and `examples` it appears as that text, a string, truncated like any
-string. Bigints inside it are written with all their digits. Keys inside nested values get no statistics in version 1.
-
 ## values
 
 `values` describes the distinct values and is itself discriminated by `exact`. `distinct` is the number of distinct
@@ -127,15 +148,16 @@ holds the `maxExamples` (default 10) smallest values in value order, without cou
 ## Value order
 
 Where order matters, in ties of `top` and in `examples`, values are ordered: booleans (false before true), then numbers
-and bigints together numerically, then strings by code unit, then json by its canonical text by code unit. A string and
-a json value with the same text are distinct values. Strings are truncated to `maxStringLength` (default 256 code
+and bigints together numerically (a number before a bigint of equal value), then strings by code unit. Strings are
+truncated to `maxStringLength` (default 256 code
 units, never between the halves of a surrogate pair) before anything else sees them.
 
 ## min, max and integer
 
-Present as `type` says: always on `number`, never on `string`, `boolean` and `json`, and on `mixed` when it has numbers
-or bigints. `min` and `max` are taken over both exactly;
-a bigint bound is written with all its digits. `integer` is true when every number is an integer; bigints always are.
+Present as `type` says: `min` and `max` on `integer`, `number` and `mixed-numeric`, `integer` on `mixed-numeric` only.
+`min` and `max` are taken over numbers and bigints together, exactly; a bigint bound is written with all its digits.
+`integer` is true when every number is an integer; bigints always are. On a purely numeric attribute that flag is the
+choice between `integer` and `number`.
 
 ## Limits
 
@@ -143,25 +165,20 @@ At most `maxAttributes` (default 1000) attributes are kept per layer, the smalle
 attributes are arrays sorted by name by code unit, so names that look like integers keep that order and are not
 reordered the way object keys would be.
 
-With sampling, every count covers the sampled tiles only.
-
 ## HyperLogLog
 
-The estimate in `distinct` is part of version 1 and never changes within it. Parameters:
+The estimate in `distinct` is part of version 1 and never changes within it. It is the HyperLogLog of
+[distillate](https://github.com/akshay-xp/distillate) 0.19.3, hash variant 0:
 
-- Precision 12: m = 4096 registers of one byte each.
+- Precision 12: m = 4096 registers.
 - A value is hashed as its key, the UTF-8 bytes of a type letter followed by the value: `s` and the string for
   strings, `n` and the decimal text of the number (JavaScript `String(number)`, with -0 as 0) for numbers, `i` and the
-  decimal digits for bigints, `b1` or `b0` for booleans, `j` and the canonical text for json. A bigint inside the safe
+  decimal digits for bigints, `b1` or `b0` for booleans. A bigint inside the safe
   range is a number and uses `n`.
-- The hash is MurmurHash3 x86 32-bit (unsigned result). `h1` is the hash with seed 0 and `h2` the hash with seed
-  `0x9747b28c`.
-- The register index is the top 12 bits of `h1`, that is `h1 >>> 20`.
-- The rank is 1 plus the number of leading zeros of the 52-bit word `(h1 & 0xfffff) * 2^32 + h2`, so at most 53. A
-  register keeps the largest rank seen.
-- The raw estimate is `alpha * m^2 / sum(2^-r)` over the registers, with `alpha = 0.7213 / (1 + 1.079 / m)`. When the
-  raw estimate is at most `2.5 * m` and some register is zero, the estimate is the linear count `m * ln(m / zeros)`
-  instead.
+- The hash is MurmurHash3 x86 128-bit with seed 0. Of its first output word `w0`, the top 12 bits are the register
+  index; the rank is 1 plus the number of leading zeros of the remaining bits followed by the second word `w1`.
+- The estimate is Ertl's improved raw estimator (Ertl, "New cardinality estimation algorithms for HyperLogLog
+  sketches", 2017), which needs no switch to linear counting and has no bias bump at small cardinalities.
 - `distinct` is the estimate rounded to an integer, and at least `maxDistinct + 1`, so an estimated attribute always
   reports more distinct values than the limit.
 

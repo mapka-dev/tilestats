@@ -2,53 +2,75 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mapka.dev/schema/vectorstats-1.json",
   "title": "vectorstats version 1",
-  "type": "object",
-  "properties": {
-    "version": {
-      "type": "number",
-      "const": 1
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "counts": {
+          "type": "string",
+          "const": "zoom"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zoomLayer"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "counts",
+        "layers"
+      ],
+      "additionalProperties": false
     },
-    "layers": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/layer"
-      }
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "counts": {
+          "type": "string",
+          "const": "total"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/totalLayer"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "counts",
+        "layers"
+      ],
+      "additionalProperties": false
     }
-  },
-  "required": [
-    "version",
-    "layers"
   ],
-  "additionalProperties": false,
   "$defs": {
-    "layer": {
+    "zoomLayer": {
       "type": "object",
       "properties": {
         "layer": {
           "type": "string"
         },
         "count": {
-          "$ref": "#/$defs/counts"
+          "$ref": "#/$defs/zoomCounts"
         },
         "geometry": {
-          "type": "object",
-          "properties": {
-            "Point": {
-              "$ref": "#/$defs/count"
-            },
-            "LineString": {
-              "$ref": "#/$defs/count"
-            },
-            "Polygon": {
-              "$ref": "#/$defs/count"
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/geometry"
         },
         "attributes": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/attribute"
+            "$ref": "#/$defs/zoomAttribute"
           }
         }
       },
@@ -60,29 +82,42 @@
       ],
       "additionalProperties": false
     },
-    "counts": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/count"
-        },
-        {
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "pattern": "^(0|[1-9]\\d*)$"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/count"
-          }
-        }
-      ]
+    "zoomCounts": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/count"
+      }
     },
     "count": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
     },
-    "attribute": {
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "Point": {
+          "$ref": "#/$defs/count"
+        },
+        "LineString": {
+          "$ref": "#/$defs/count"
+        },
+        "Polygon": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "required": [
+        "Point",
+        "LineString",
+        "Polygon"
+      ],
+      "additionalProperties": false
+    },
+    "zoomAttribute": {
       "oneOf": [
         {
           "type": "object",
@@ -91,43 +126,29 @@
               "type": "string"
             },
             "present": {
-              "$ref": "#/$defs/counts"
-            },
-            "types": {
-              "type": "object",
-              "properties": {
-                "string": {
-                  "$ref": "#/$defs/count"
-                },
-                "number": {
-                  "$ref": "#/$defs/count"
-                },
-                "bigint": {
-                  "$ref": "#/$defs/count"
-                },
-                "boolean": {
-                  "$ref": "#/$defs/count"
-                },
-                "json": {
-                  "$ref": "#/$defs/count"
-                }
-              },
-              "additionalProperties": false
-            },
-            "values": {
-              "$ref": "#/$defs/values"
+              "$ref": "#/$defs/zoomCounts"
             },
             "type": {
               "type": "string",
-              "const": "string"
+              "enum": [
+                "string",
+                "boolean",
+                "mixed"
+              ]
+            },
+            "types": {
+              "$ref": "#/$defs/types"
+            },
+            "values": {
+              "$ref": "#/$defs/values"
             }
           },
           "required": [
             "attribute",
             "present",
+            "type",
             "types",
-            "values",
-            "type"
+            "values"
           ],
           "additionalProperties": false
         },
@@ -138,155 +159,36 @@
               "type": "string"
             },
             "present": {
-              "$ref": "#/$defs/counts"
-            },
-            "types": {
-              "type": "object",
-              "properties": {
-                "string": {
-                  "$ref": "#/$defs/count"
-                },
-                "number": {
-                  "$ref": "#/$defs/count"
-                },
-                "bigint": {
-                  "$ref": "#/$defs/count"
-                },
-                "boolean": {
-                  "$ref": "#/$defs/count"
-                },
-                "json": {
-                  "$ref": "#/$defs/count"
-                }
-              },
-              "additionalProperties": false
-            },
-            "values": {
-              "$ref": "#/$defs/values"
+              "$ref": "#/$defs/zoomCounts"
             },
             "type": {
               "type": "string",
-              "const": "boolean"
-            }
-          },
-          "required": [
-            "attribute",
-            "present",
-            "types",
-            "values",
-            "type"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "attribute": {
-              "type": "string"
-            },
-            "present": {
-              "$ref": "#/$defs/counts"
+              "enum": [
+                "integer",
+                "number"
+              ]
             },
             "types": {
-              "type": "object",
-              "properties": {
-                "string": {
-                  "$ref": "#/$defs/count"
-                },
-                "number": {
-                  "$ref": "#/$defs/count"
-                },
-                "bigint": {
-                  "$ref": "#/$defs/count"
-                },
-                "boolean": {
-                  "$ref": "#/$defs/count"
-                },
-                "json": {
-                  "$ref": "#/$defs/count"
-                }
-              },
-              "additionalProperties": false
-            },
-            "values": {
-              "$ref": "#/$defs/values"
-            },
-            "type": {
-              "type": "string",
-              "const": "json"
-            }
-          },
-          "required": [
-            "attribute",
-            "present",
-            "types",
-            "values",
-            "type"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "attribute": {
-              "type": "string"
-            },
-            "present": {
-              "$ref": "#/$defs/counts"
-            },
-            "types": {
-              "type": "object",
-              "properties": {
-                "string": {
-                  "$ref": "#/$defs/count"
-                },
-                "number": {
-                  "$ref": "#/$defs/count"
-                },
-                "bigint": {
-                  "$ref": "#/$defs/count"
-                },
-                "boolean": {
-                  "$ref": "#/$defs/count"
-                },
-                "json": {
-                  "$ref": "#/$defs/count"
-                }
-              },
-              "additionalProperties": false
-            },
-            "values": {
-              "$ref": "#/$defs/values"
-            },
-            "type": {
-              "type": "string",
-              "const": "number"
+              "$ref": "#/$defs/types"
             },
             "min": {
-              "type": [
-                "number",
-                "integer"
-              ]
+              "$ref": "#/$defs/bound"
             },
             "max": {
-              "type": [
-                "number",
-                "integer"
-              ]
+              "$ref": "#/$defs/bound"
             },
-            "integer": {
-              "type": "boolean"
+            "values": {
+              "$ref": "#/$defs/values"
             }
           },
           "required": [
             "attribute",
             "present",
-            "types",
-            "values",
             "type",
+            "types",
             "min",
             "max",
-            "integer"
+            "values"
           ],
           "additionalProperties": false
         },
@@ -297,130 +199,65 @@
               "type": "string"
             },
             "present": {
-              "$ref": "#/$defs/counts"
-            },
-            "types": {
-              "type": "object",
-              "properties": {
-                "string": {
-                  "$ref": "#/$defs/count"
-                },
-                "number": {
-                  "$ref": "#/$defs/count"
-                },
-                "bigint": {
-                  "$ref": "#/$defs/count"
-                },
-                "boolean": {
-                  "$ref": "#/$defs/count"
-                },
-                "json": {
-                  "$ref": "#/$defs/count"
-                }
-              },
-              "additionalProperties": false
-            },
-            "values": {
-              "$ref": "#/$defs/values"
+              "$ref": "#/$defs/zoomCounts"
             },
             "type": {
               "type": "string",
-              "const": "mixed"
+              "const": "mixed-numeric"
+            },
+            "types": {
+              "$ref": "#/$defs/types"
             },
             "min": {
-              "type": [
-                "number",
-                "integer"
-              ]
+              "$ref": "#/$defs/bound"
             },
             "max": {
-              "type": [
-                "number",
-                "integer"
-              ]
+              "$ref": "#/$defs/bound"
             },
             "integer": {
               "type": "boolean"
+            },
+            "values": {
+              "$ref": "#/$defs/values"
             }
           },
           "required": [
             "attribute",
             "present",
+            "type",
             "types",
-            "values",
-            "type"
+            "min",
+            "max",
+            "integer",
+            "values"
           ],
-          "additionalProperties": false,
-          "oneOf": [
-            {
-              "properties": {
-                "types": {
-                  "anyOf": [
-                    {
-                      "required": [
-                        "number"
-                      ]
-                    },
-                    {
-                      "required": [
-                        "bigint"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "types",
-                "min",
-                "max",
-                "integer"
-              ]
-            },
-            {
-              "properties": {
-                "types": {
-                  "not": {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "number"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "bigint"
-                        ]
-                      }
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "types"
-              ],
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "min"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "max"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "integer"
-                    ]
-                  }
-                ]
-              }
-            }
-          ]
+          "additionalProperties": false
         }
       ]
+    },
+    "types": {
+      "type": "object",
+      "properties": {
+        "string": {
+          "$ref": "#/$defs/count"
+        },
+        "number": {
+          "$ref": "#/$defs/count"
+        },
+        "bigint": {
+          "$ref": "#/$defs/count"
+        },
+        "boolean": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "required": [
+        "string",
+        "number",
+        "bigint",
+        "boolean"
+      ],
+      "additionalProperties": false
     },
     "values": {
       "oneOf": [
@@ -493,6 +330,157 @@
         "number",
         "boolean",
         "integer"
+      ]
+    },
+    "bound": {
+      "type": [
+        "number",
+        "integer"
+      ]
+    },
+    "totalLayer": {
+      "type": "object",
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "count": {
+          "$ref": "#/$defs/count"
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/totalAttribute"
+          }
+        }
+      },
+      "required": [
+        "layer",
+        "count",
+        "geometry",
+        "attributes"
+      ],
+      "additionalProperties": false
+    },
+    "totalAttribute": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "attribute": {
+              "type": "string"
+            },
+            "present": {
+              "$ref": "#/$defs/count"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "string",
+                "boolean",
+                "mixed"
+              ]
+            },
+            "types": {
+              "$ref": "#/$defs/types"
+            },
+            "values": {
+              "$ref": "#/$defs/values"
+            }
+          },
+          "required": [
+            "attribute",
+            "present",
+            "type",
+            "types",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "attribute": {
+              "type": "string"
+            },
+            "present": {
+              "$ref": "#/$defs/count"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "integer",
+                "number"
+              ]
+            },
+            "types": {
+              "$ref": "#/$defs/types"
+            },
+            "min": {
+              "$ref": "#/$defs/bound"
+            },
+            "max": {
+              "$ref": "#/$defs/bound"
+            },
+            "values": {
+              "$ref": "#/$defs/values"
+            }
+          },
+          "required": [
+            "attribute",
+            "present",
+            "type",
+            "types",
+            "min",
+            "max",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "attribute": {
+              "type": "string"
+            },
+            "present": {
+              "$ref": "#/$defs/count"
+            },
+            "type": {
+              "type": "string",
+              "const": "mixed-numeric"
+            },
+            "types": {
+              "$ref": "#/$defs/types"
+            },
+            "min": {
+              "$ref": "#/$defs/bound"
+            },
+            "max": {
+              "$ref": "#/$defs/bound"
+            },
+            "integer": {
+              "type": "boolean"
+            },
+            "values": {
+              "$ref": "#/$defs/values"
+            }
+          },
+          "required": [
+            "attribute",
+            "present",
+            "type",
+            "types",
+            "min",
+            "max",
+            "integer",
+            "values"
+          ],
+          "additionalProperties": false
+        }
       ]
     }
   }

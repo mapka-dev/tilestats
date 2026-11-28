@@ -1,174 +1,110 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { decompress, isGzip } from "../decode/decompress.ts";
-import type { TileFormat } from "../decode/tile.ts";
-import type { TileRef, TileSource } from "./source.ts";
+import { gunzipSync } from "node:zlib";
+import { type Decoder, decodeMlt, decodeMvt } from "./formats.ts";
+import type { Tile, ZoomWeights } from "./decode.ts";
 
-export type MbtilesRef = TileRef & { rowid: number };
+const decoders: Record<string, Decoder> = { pbf: decodeMvt, mlt: decodeMlt };
 
-const formats: Record<string, TileFormat> = { pbf: "mvt", mlt: "mlt" };
+/**
+ * `tiles`: one row per tile address. `map-images` and `tiles-shallow`: each stored tile once, and a table of the
+ * addresses that use it.
+ */
+type Layout = "tiles" | "map-images" | "tiles-shallow";
 
-type Layout = "map-images" | "tiles-shallow" | "tiles";
+/** Queries of a layout that stores each tile once. */
+interface SharedQueries {
+  /** Per stored tile and zoom, how many addresses use it, grouped by stored tile. */
+  usage: string;
+  /** The bytes of one stored tile. */
+  data: string;
+}
 
-const listSql: Record<Layout, string> = {
-  "map-images": `SELECT DISTINCT images.rowid AS rowid, length(images.tile_data) AS size,
-      map.zoom_level AS zoom
-    FROM map JOIN images USING (tile_id) ORDER BY images.rowid, map.zoom_level`,
-  "tiles-shallow": `SELECT DISTINCT tiles_data.tile_data_id AS rowid, length(tiles_data.tile_data) AS size,
-      tiles_shallow.zoom_level AS zoom
-    FROM tiles_shallow JOIN tiles_data USING (tile_data_id)
-    ORDER BY tiles_data.tile_data_id, tiles_shallow.zoom_level`,
-  tiles: "SELECT rowid, length(tile_data) AS size, zoom_level AS zoom FROM tiles ORDER BY rowid",
+const sharedQueries: Record<Exclude<Layout, "tiles">, SharedQueries> = {
+  "map-images": {
+    usage: `SELECT tile_id AS id, zoom_level AS zoom, count(*) AS tiles FROM map
+      GROUP BY tile_id, zoom_level ORDER BY tile_id, zoom_level`,
+    data: "SELECT tile_data AS data FROM images WHERE tile_id = ?",
+  },
+  "tiles-shallow": {
+    usage: `SELECT tile_data_id AS id, zoom_level AS zoom, count(*) AS tiles FROM tiles_shallow
+      GROUP BY tile_data_id, zoom_level ORDER BY tile_data_id, zoom_level`,
+    data: "SELECT tile_data AS data FROM tiles_data WHERE tile_data_id = ?",
+  },
 };
 
-const readSql: Record<Layout, string> = {
-  "map-images": "SELECT tile_data FROM images WHERE rowid = ?",
-  "tiles-shallow": "SELECT tile_data FROM tiles_data WHERE tile_data_id = ?",
-  tiles: "SELECT tile_data FROM tiles WHERE rowid = ?",
-};
-
-interface Row {
-  rowid: number;
-  size: number;
+interface AddressRow {
   zoom: number;
+  data: Uint8Array;
 }
 
-class MbtilesSource implements TileSource<MbtilesRef> {
-  readonly path: string;
-  readonly format: TileFormat;
-  private readonly db: DatabaseSync;
-  private readonly rows: Record<string, unknown>;
-  private readonly layout: Layout;
-  private closed = false;
-  private readonly tile: StatementSync;
+interface UsageRow {
+  id: number | string;
+  zoom: number;
+  tiles: number;
+}
 
-  constructor(
-    path: string,
-    format: TileFormat,
-    db: DatabaseSync,
-    rows: Record<string, unknown>,
-    layout: Layout,
-  ) {
-    this.path = path;
-    this.format = format;
-    this.db = db;
-    this.rows = rows;
-    this.layout = layout;
-    this.tile = db.prepare(readSql[layout]);
+function gunzip(bytes: Uint8Array): Uint8Array {
+  return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+}
+
+function layoutOf(db: DatabaseSync): Layout {
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
+  if (tables.has("map") && tables.has("images")) {
+    return "map-images";
   }
-
-  private fail(error: unknown): Error {
-    const reason = error instanceof Error ? error.message : String(error);
-    return new Error(`${this.path}: ${reason}`, { cause: error });
+  if (tables.has("tiles_shallow") && tables.has("tiles_data")) {
+    return "tiles-shallow";
   }
+  return "tiles";
+}
 
-  async list(): Promise<MbtilesRef[]> {
-    try {
-      const rows = this.db
-        .prepare(listSql[this.layout])
-        .all() as unknown as Row[];
-      const refs: MbtilesRef[] = [];
-      for (const { rowid, size, zoom } of rows) {
-        const last = refs.at(-1);
-        if (last?.rowid === rowid) {
-          if (!last.zooms.includes(zoom)) {
-            last.zooms.push(zoom);
-          }
-        } else {
-          refs.push({ rowid, size, zooms: [zoom] });
-        }
-      }
-      for (const ref of refs) {
-        ref.zooms.sort((a, b) => a - b);
-      }
-      return refs;
-    } catch (error) {
-      throw this.fail(error);
-    }
+function decoderOf(db: DatabaseSync): Decoder {
+  const format = String(db.prepare("SELECT value FROM metadata WHERE name = 'format'").get()?.value);
+  const decode = decoders[format];
+  if (!decode) {
+    throw new Error(`unsupported tile format ${format}`);
   }
+  return decode;
+}
 
-  async *read(refs: readonly MbtilesRef[]): AsyncIterable<Uint8Array> {
-    for (const { rowid } of refs) {
-      try {
-        const row = this.tile.get(rowid) as { tile_data: Uint8Array } | undefined;
-        if (row === undefined) {
-          throw new Error(`no tile at rowid ${rowid}`);
-        }
-        yield isGzip(row.tile_data) ? decompress(row.tile_data, "gzip") : row.tile_data;
-      } catch (error) {
-        throw this.fail(error);
-      }
-    }
-  }
-
-  async metadata(): Promise<Record<string, unknown>> {
-    const { json, ...rest } = this.rows;
-    if (typeof json !== "string") {
-      return { ...rest };
-    }
-    try {
-      return { ...rest, ...(JSON.parse(json) as Record<string, unknown>) };
-    } catch (error) {
-      throw this.fail(error);
-    }
-  }
-
-  async close(): Promise<void> {
-    if (!this.closed) {
-      this.closed = true;
-      this.db.close();
-    }
+function* rowTiles(db: DatabaseSync, decode: Decoder): Generator<Tile> {
+  const rows = db.prepare("SELECT zoom_level AS zoom, tile_data AS data FROM tiles").iterate();
+  for (const { zoom, data } of rows as Iterable<AddressRow>) {
+    yield { zooms: [{ zoom, tiles: 1 }], features: decode(gunzip(data)) };
   }
 }
 
-export async function open(path: string): Promise<TileSource<MbtilesRef>> {
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(path, { readOnly: true });
-    const types = new Map(
-      (
-        db.prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')").all() as {
-          name: string;
-          type: string;
-        }[]
-      ).map((row) => [row.name, row.type]),
-    );
-    const isTable = (name: string) => types.get(name) === "table";
-    const tables = new Set(types.keys());
-    if (!tables.has("metadata")) {
-      throw new Error("not an MBTiles archive: no metadata table");
+function storedTile(read: StatementSync, id: UsageRow["id"], decode: Decoder, zooms: ZoomWeights): Tile {
+  const data = read.get(id)?.data as Uint8Array;
+  return { zooms, features: decode(gunzip(data)) };
+}
+
+/** Streams the usage rows, which come grouped by stored tile, and reads each stored tile once. */
+function* sharedTiles(db: DatabaseSync, decode: Decoder, { usage, data }: SharedQueries): Generator<Tile> {
+  const read = db.prepare(data);
+  let id: UsageRow["id"] = 0;
+  let zooms: { zoom: number; tiles: number }[] = [];
+  for (const row of db.prepare(usage).iterate() as Iterable<UsageRow>) {
+    if (zooms.length > 0 && row.id !== id) {
+      yield storedTile(read, id, decode, zooms);
+      zooms = [];
     }
-    const rows: Record<string, unknown> = {};
-    for (const { name, value } of db.prepare("SELECT name, value FROM metadata").all() as {
-      name: string;
-      value: unknown;
-    }[]) {
-      rows[name] = value;
-    }
-    if (typeof rows.format !== "string") {
-      throw new Error("not an MBTiles archive: no format row in metadata");
-    }
-    const format = formats[rows.format];
-    if (format === undefined) {
-      throw new Error(`unsupported tile format ${rows.format}`);
-    }
-    let layout: Layout;
-    if (isTable("map") && isTable("images")) {
-      layout = "map-images";
-    } else if (isTable("tiles_shallow") && isTable("tiles_data")) {
-      layout = "tiles-shallow";
-    } else if (isTable("tiles")) {
-      layout = "tiles";
-    } else if (types.get("tiles") === "view") {
-      throw new Error(
-        "unsupported MBTiles layout: tiles is a view without map/images or tiles_shallow/tiles_data",
-      );
-    } else {
-      throw new Error("not an MBTiles archive: no tiles table");
-    }
-    return new MbtilesSource(path, format, db, rows, layout);
-  } catch (error) {
-    db?.close();
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`${path}: ${reason}`, { cause: error });
+    id = row.id;
+    zooms.push({ zoom: row.zoom, tiles: row.tiles });
+  }
+  if (zooms.length > 0) {
+    yield storedTile(read, id, decode, zooms);
+  }
+}
+
+/** Every stored tile, with the addresses of each zoom that use it. */
+export async function* readMbtiles(path: string): AsyncGenerator<Tile> {
+  using db = new DatabaseSync(path, { readOnly: true });
+  const decode = decoderOf(db);
+  const layout = layoutOf(db);
+  if (layout === "tiles") {
+    yield* rowTiles(db, decode);
+  } else {
+    yield* sharedTiles(db, decode, sharedQueries[layout]);
   }
 }

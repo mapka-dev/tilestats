@@ -1,13 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
-import {
-  jsonSchemaMetadata,
-  MixedAttributeSchema,
-  RawIntegerSchema,
-  VectorStatsSchema,
-} from "../src/stats/schema.ts";
-
-const rangeKeys = ["min", "max", "integer"];
+import { jsonSchemaMetadata, RawIntegerSchema, VectorStatsSchema } from "../src/schema.ts";
 
 export function generateSchema(): string {
   const { $schema, ...rest } = z.toJSONSchema(VectorStatsSchema, {
@@ -18,17 +11,6 @@ export function generateSchema(): string {
     override: ({ zodSchema, jsonSchema }) => {
       if (zodSchema === RawIntegerSchema) {
         jsonSchema.type = "integer";
-      } else if (zodSchema === MixedAttributeSchema) {
-        // The range refinement has no JSON Schema form; this says the same structurally.
-        const numerics = { anyOf: [{ required: ["number"] }, { required: ["bigint"] }] };
-        jsonSchema.oneOf = [
-          { properties: { types: numerics }, required: ["types", ...rangeKeys] },
-          {
-            properties: { types: { not: numerics } },
-            required: ["types"],
-            not: { anyOf: rangeKeys.map((key) => ({ required: [key] })) },
-          },
-        ];
       } else if (Object.keys(jsonSchema).length === 0) {
         throw new Error(`${zodSchema._zod.def.type} cannot be represented in JSON Schema`);
       }
