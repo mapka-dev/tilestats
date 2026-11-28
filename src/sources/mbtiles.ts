@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
-import { type Decoder, decodeMlt, decodeMvt, type Tile } from "./formats.ts";
+import { type Decoder, decodeMlt, decodeMvt, maxDecompressedBytes, type Tile } from "./formats.ts";
 
 /** A stored tile and how many addresses of one zoom use it. A tile used at several zooms has a row for each. */
 interface TileRow {
@@ -52,7 +52,7 @@ function decoderOf(db: DatabaseSync): Decoder {
 
 /** MBTiles does not record compression; a gzipped tile starts with the gzip magic, an uncompressed one cannot. */
 function gunzip(bytes: Uint8Array): Uint8Array {
-  return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes;
+  return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes, { maxOutputLength: maxDecompressedBytes }) : bytes;
 }
 
 /** Every stored tile, once for each zoom whose addresses use it. */
