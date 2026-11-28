@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Command } from "@commander-js/extra-typings";
 import { z } from "zod";
 import { tilestats } from "./tilestats.ts";
 
 const { version } = z
   .object({ version: z.string() })
-  .parse(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")));
+  .parse(JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")));
 
 async function write(text: string): Promise<void> {
   return new Promise((resolve, reject) => {
