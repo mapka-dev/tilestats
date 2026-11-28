@@ -4,7 +4,7 @@ import { readMbtiles } from "./mbtiles.ts";
 import { readPmtiles } from "./pmtiles.ts";
 
 /** Every stored tile of the archive at `path`, one at a time, decoded by the reader its extension names. */
-export function decode(path: string): AsyncIterable<Tile> | Iterable<Tile> {
+export function decode(path: string): Iterable<Tile> {
   switch (extname(path).toLowerCase()) {
     case ".pmtiles":
       return readPmtiles(path);

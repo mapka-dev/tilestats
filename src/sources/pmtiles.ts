@@ -1,51 +1,129 @@
-import { readSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { closeSync, openSync, readSync } from "node:fs";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
-import { Compression, type Entry, ResolvedValueCache, type Source, TileType, tileIdToZxy } from "pmtiles";
 import { type Decoder, decodeMlt, decodeMvt, type Tile, type ZoomWeight } from "./formats.ts";
 
-function decoderOf(tileType: TileType): Decoder {
-  switch (tileType) {
-    case TileType.Mvt:
+// PMTiles v3: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
+
+const headerLength = 127;
+
+const compression = { gzip: 2, brotli: 3, zstd: 4 } as const;
+
+const tileType = { mvt: 1, mlt: 6 } as const;
+
+interface Header {
+  rootDirectoryOffset: number;
+  rootDirectoryLength: number;
+  leafDirectoriesOffset: number;
+  tileDataOffset: number;
+  internalCompression: number;
+  tileCompression: number;
+  tileType: number;
+}
+
+/** A run of `runLength` tile ids that use the same stored tile, or with a `runLength` of 0 a leaf directory. */
+interface Entry {
+  tileId: number;
+  runLength: number;
+  length: number;
+  offset: number;
+}
+
+/** The fields of the fixed 127-byte little-endian header that a walk needs. */
+function readHeader(bytes: Uint8Array): Header {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, headerLength);
+  const uint64 = (at: number): number => Number(view.getBigUint64(at, true));
+  return {
+    rootDirectoryOffset: uint64(8),
+    rootDirectoryLength: uint64(16),
+    leafDirectoriesOffset: uint64(40),
+    tileDataOffset: uint64(56),
+    internalCompression: bytes[97],
+    tileCompression: bytes[98],
+    tileType: bytes[99],
+  };
+}
+
+/** Reads varints one after another, multiplying instead of shifting because offsets pass 2^32. */
+function varintReader(bytes: Uint8Array): () => number {
+  let position = 0;
+  return () => {
+    let value = 0;
+    for (let scale = 1; ; scale *= 128) {
+      const byte = bytes[position++];
+      value += (byte & 0x7f) * scale;
+      if (byte < 0x80) {
+        return value;
+      }
+    }
+  };
+}
+
+/** A count, then columns of varints: tile-id deltas, run lengths, lengths, offsets + 1 (0: after the previous). */
+function readDirectory(bytes: Uint8Array): Entry[] {
+  const next = varintReader(bytes);
+  const count = next();
+  const column = (): number[] => Array.from({ length: count }, next);
+
+  const tileIds = column();
+  const runLengths = column();
+  const lengths = column();
+  const offsets = column();
+
+  for (let i = 1; i < count; i++) {
+    tileIds[i] += tileIds[i - 1];
+  }
+  for (let i = 0; i < count; i++) {
+    offsets[i] = offsets[i] === 0 ? offsets[i - 1] + lengths[i - 1] : offsets[i] - 1;
+  }
+
+  return tileIds.map((tileId, i) => ({
+    tileId,
+    runLength: runLengths[i],
+    length: lengths[i],
+    offset: offsets[i],
+  }));
+}
+
+/** The decoder for the tile type the header names. */
+function decoderOf(type: number): Decoder {
+  switch (type) {
+    case tileType.mvt:
       return decodeMvt;
-    case TileType.Mlt:
+    case tileType.mlt:
       return decodeMlt;
     default:
-      throw new Error(`unsupported tile type ${TileType[tileType]}`);
+      throw new Error(`unsupported tile type ${type}`);
   }
 }
 
-function decompress(bytes: Uint8Array, compression: Compression): Uint8Array {
-  switch (compression) {
-    case Compression.Gzip:
+/** Decompresses by the type the header names; uncompressed bytes pass through. */
+function decompress(bytes: Uint8Array, type: number): Uint8Array {
+  switch (type) {
+    case compression.gzip:
       return gunzipSync(bytes);
-    case Compression.Brotli:
+    case compression.brotli:
       return brotliDecompressSync(bytes);
-    case Compression.Zstd:
+    case compression.zstd:
       return zstdDecompressSync(bytes);
     default:
       return bytes;
   }
 }
 
-/** For the library, which reads the header and the directories. */
-// eslint-disable-next-line @typescript-eslint/require-await -- the library's DecompressFunc returns a Promise
-async function decompressBuffer(buffer: ArrayBuffer, compression: Compression): Promise<ArrayBuffer> {
-  // A result under 32 KiB is a slice of Node's shared Buffer pool, and the library reads its ArrayBuffer from byte 0.
-  return new Uint8Array(decompress(new Uint8Array(buffer), compression)).buffer;
-}
-
-/** Tile ids count up through the zooms: zoom z starts after the 4^0 + … + 4^(z-1) tiles of the zooms before it. */
+/** Tile ids count up through the zooms, so zoom z starts after 4^0 + … + 4^(z-1) ids. */
 function firstTileId(zoom: number): number {
   return (4 ** zoom - 1) / 3;
 }
 
-/** How many tile ids of each zoom a run covers: a run of the same tile can cross into the next zoom. */
+/** How many tile ids of each zoom a run covers, as a run can cross into the next zoom. */
 function zoomWeights({ tileId, runLength }: Entry): ZoomWeight[] {
   const weights: ZoomWeight[] = [];
   const end = tileId + runLength;
+  let zoom = 0;
   for (let id = tileId; id < end;) {
-    const [zoom] = tileIdToZxy(id);
+    while (firstTileId(zoom + 1) <= id) {
+      zoom++;
+    }
     const next = Math.min(end, firstTileId(zoom + 1));
     weights.push({ zoom, tiles: next - id });
     id = next;
@@ -54,34 +132,28 @@ function zoomWeights({ tileId, runLength }: Entry): ZoomWeight[] {
 }
 
 /** Every stored tile, leaf directories depth-first, so tiles come in tile-id order. */
-export async function* readPmtiles(path: string): AsyncGenerator<Tile> {
-  await using file = await open(path, "r");
-  const source: Source = {
-    getKey: () => path,
-    getBytes: async (offset, length) => {
-      const bytes = new Uint8Array(length);
-      await file.read(bytes, 0, length, offset);
-      return { data: bytes.buffer };
-    },
+export function* readPmtiles(path: string): Generator<Tile> {
+  using stack = new DisposableStack();
+  const fd = stack.adopt(openSync(path, "r"), closeSync);
+  const read = (offset: number, length: number): Uint8Array => {
+    const bytes = new Uint8Array(length);
+    readSync(fd, bytes, 0, length, offset);
+    return bytes;
   };
-  // The cache is how the library parses the header and directories. The walk reads each directory once, so it only
-  // needs to keep the root, which the header read already holds; more entries just keep parsed leaves alive.
-  const cache = new ResolvedValueCache(2, false, decompressBuffer);
-  const header = await cache.getHeader(source);
+
+  const header = readHeader(read(0, headerLength));
   const decode = decoderOf(header.tileType);
 
-  async function* walk(offset: number, length: number): AsyncGenerator<Tile> {
-    for (const entry of await cache.getDirectory(source, offset, length, header)) {
+  /** The tiles of one directory, and of the leaf directories it points to. */
+  function* walk(offset: number, length: number): Generator<Tile> {
+    for (const entry of readDirectory(decompress(read(offset, length), header.internalCompression))) {
       if (entry.runLength === 0) {
-        yield* walk(header.leafDirectoryOffset + entry.offset, entry.length);
+        yield* walk(header.leafDirectoriesOffset + entry.offset, entry.length);
         continue;
       }
-      // Tiles are consumed one at a time, so an async read would only add a round trip per tile.
-      const bytes = new Uint8Array(entry.length);
-      readSync(file.fd, bytes, 0, entry.length, header.tileDataOffset + entry.offset);
       yield {
         zooms: zoomWeights(entry),
-        features: decode(decompress(bytes, header.tileCompression)),
+        features: decode(decompress(read(header.tileDataOffset + entry.offset, entry.length), header.tileCompression)),
       };
     }
   }

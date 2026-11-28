@@ -750,7 +750,6 @@ __metadata:
     husky: "npm:^9.1.7"
     lint-staged: "npm:^17.6.0"
     pbf: "npm:^5.2.1"
-    pmtiles: "npm:^4.5.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     vite: "npm:^8.3.7"
     vitest: "npm:^5.1.0"
@@ -2571,13 +2570,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fflate@npm:^0.8.2":
-  version: 0.8.3
-  resolution: "fflate@npm:0.8.3"
-  checksum: 10c2/b32faa2318d340771b89a24fa515735f30ea8cd064acd9e9d82665b89493711a0bd31b050a0832f74a58ecd64e2f38c976bc0fabae09171f372c50a91273e076
-  languageName: node
-  linkType: hard
-
 "file-entry-cache@npm:11.1.5 || >11.1.6 <12":
   version: 11.1.5
   resolution: "file-entry-cache@npm:11.1.5"
@@ -3721,15 +3713,6 @@ __metadata:
   dependencies:
     find-up: "npm:^4.0.0"
   checksum: 10c2/0a72df3622b61d3c9b64346e70959cc54c62f806df4aae14e2be87c939456f775dd107640b6e63b55dad10b55105034aa6243287b21e46e18aeb58c16677b33b
-  languageName: node
-  linkType: hard
-
-"pmtiles@npm:^4.5.0":
-  version: 4.5.0
-  resolution: "pmtiles@npm:4.5.0"
-  dependencies:
-    fflate: "npm:^0.8.2"
-  checksum: 10c2/d43a4658d9217de89a26f4c65c2f0e22560a78d3503e120a260dfda9bd58af58c59519b1578337c7bf76238bc6c7b00888ad9dc12370814a398199939181f1a6
   languageName: node
   linkType: hard
 

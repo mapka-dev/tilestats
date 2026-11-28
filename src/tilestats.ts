@@ -359,8 +359,6 @@ function total(counts: number[]): number {
   return counts.reduce((sum, count) => sum + count, 0);
 }
 
-// The loop
-
 const oneRow = seen([{ zoom: 0, tiles: 1 }]);
 
 /** The vectorstats of the archive at `path`, or of a stream of features. */
@@ -379,12 +377,16 @@ export async function tilestats(input: string | FeatureInput, options: Options =
     for await (const feature of input) {
       addFeature(layers, feature, oneRow, limits);
     }
-    return { version: 1, counts: "total", layers: toLayers<"total">(layers, total, limits) };
+    return {
+      version: 1,
+      counts: "total",
+      layers: toLayers<"total">(layers, total, limits),
+    };
   }
 
   try {
     // Each stored tile is decoded once and counted for every tile address that uses it.
-    for await (const tile of decode(input)) {
+    for (const tile of decode(input)) {
       const at = seen(tile.zooms);
       for (const feature of tile.features) {
         addFeature(layers, feature, at, limits);
@@ -395,5 +397,9 @@ export async function tilestats(input: string | FeatureInput, options: Options =
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${input}: ${reason}`, { cause: error });
   }
-  return { version: 1, counts: "zoom", layers: toLayers<"zoom">(layers, byZoom, limits) };
+  return {
+    version: 1,
+    counts: "zoom",
+    layers: toLayers<"zoom">(layers, byZoom, limits),
+  };
 }
