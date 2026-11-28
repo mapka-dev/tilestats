@@ -676,6 +676,7 @@ __metadata:
     fast-check: "npm:^4.11.0"
     husky: "npm:^9.1.7"
     lint-staged: "npm:^17.6.0"
+    murmurhash: "npm:2.0.1"
     pbf: "npm:^5.2.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     vite: "npm:^8.3.7"
@@ -2687,6 +2688,13 @@ __metadata:
   version: 2.1.3
   resolution: "ms@npm:2.1.3"
   checksum: 10c2/e67d40f529674b4bbdf99dcb858e51b63e8e47e1786ef3c40f49a9ea9e5ea339a8fbd3831815f2a0937399d4c4a1ce782d44f7beb7e94d2d8d91e9d78bfe029e
+  languageName: node
+  linkType: hard
+
+"murmurhash@npm:2.0.1":
+  version: 2.0.1
+  resolution: "murmurhash@npm:2.0.1"
+  checksum: 10c2/f9c57140815436bf528a148cedb7e92b9974b00093b42534ed64fc21e7e9ba43871768eef690b69d3ff805ab17c5afa17a5f0efc2e0f38237df90e1b175ea3a7
   languageName: node
   linkType: hard
 

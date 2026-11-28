@@ -1,41 +1,4 @@
-const c1 = 0xcc9e2d51;
-const c2 = 0x1b873593;
-
-export function murmur3(bytes: Uint8Array, length: number, seed: number): number {
-  let h = seed | 0;
-  const blocks = length & ~3;
-  for (let i = 0; i < blocks; i += 4) {
-    let k = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
-    k = Math.imul(k, c1);
-    k = (k << 15) | (k >>> 17);
-    k = Math.imul(k, c2);
-    h ^= k;
-    h = (h << 13) | (h >>> 19);
-    h = (Math.imul(h, 5) + 0xe6546b64) | 0;
-  }
-  let k = 0;
-  const tail = length & 3;
-  if (tail > 0) {
-    if (tail === 3) {
-      k ^= bytes[blocks + 2] << 16;
-    }
-    if (tail >= 2) {
-      k ^= bytes[blocks + 1] << 8;
-    }
-    k ^= bytes[blocks];
-    k = Math.imul(k, c1);
-    k = (k << 15) | (k >>> 17);
-    k = Math.imul(k, c2);
-    h ^= k;
-  }
-  h ^= length;
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return h >>> 0;
-}
+import murmurhash from "murmurhash";
 
 const precision = 12;
 const registerCount = 1 << precision;
@@ -52,9 +15,10 @@ export class HyperLogLog {
     if (buffer.length < key.length * 3) {
       buffer = new Uint8Array(key.length * 3);
     }
-    const length = encoder.encodeInto(key, buffer).written;
-    const h1 = murmur3(buffer, length, 0);
-    const h2 = murmur3(buffer, length, 0x9747b28c);
+    const written = encoder.encodeInto(key, buffer).written;
+    const bytes = buffer.subarray(0, written);
+    const h1 = murmurhash.v3(bytes, 0);
+    const h2 = murmurhash.v3(bytes, 0x9747b28c);
     const index = h1 >>> 20;
     const high = h1 & 0xfffff;
     // Leading zeros of the 52-bit word (high << 32 | h2).
