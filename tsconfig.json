@@ -4,6 +4,7 @@
     "outDir": "${configDir}/dist",
     "tsBuildInfoFile": "${configDir}/dist/.buildInfo.json",
     "target": "ES2025",
+    "skipLibCheck": true,
     "rewriteRelativeImportExtensions": true,
     "types": ["node"]
   },

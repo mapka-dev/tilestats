@@ -8,6 +8,6 @@ export async function tileDecoder(format: TileFormat): Promise<TileDecoder> {
     case "mvt":
       return (await import("./mvt.ts")).addMvtTile;
     case "mlt":
-      throw new Error("MLT decoding is not implemented");
+      return (await import("./mlt.ts")).addMltTile;
   }
 }

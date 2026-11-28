@@ -153,8 +153,4 @@ describe("addMvtTile", () => {
     decode(s, roadsTile(), [14]);
     expect(JSON.stringify(s.vectorstats())).toBe(JSON.stringify(decoded(roadsTile()).vectorstats()));
   });
-
-  test("tileDecoder('mlt') is not implemented yet", async () => {
-    await expect(tileDecoder("mlt")).rejects.toThrow(/not implemented/);
-  });
 });
