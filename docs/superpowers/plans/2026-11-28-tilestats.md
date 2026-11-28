@@ -90,11 +90,13 @@ src/
   run/sample.ts                  sampleRefs
   run/pool.ts                    collectArchive
   run/worker.ts                  worker entry
-  test/                          helpers, excluded from the build
+  __tests__/helpers/             test helpers, excluded from the build
     mvt-encode.ts, pmtiles-write.ts, mbtiles-write.ts, arbitraries.ts, schema.ts
+  <area>/__tests__/*.test.ts     tests
 ```
 
-Tests sit next to their source as `*.test.ts`.
+Tests live in a `__tests__` folder beside their source: `src/<area>/__tests__/<name>.test.ts`. Shared test helpers
+live in `src/__tests__/helpers/`. Both are excluded from the build.
 
 ---
 
@@ -103,7 +105,7 @@ Tests sit next to their source as `*.test.ts`.
 **Files:**
 - Create: the root files listed above (README and SPEC come in later tasks), `scripts/vendor-mlt.ts` as a stub
 - Create: `src/types.ts` (value-related types only for now), `src/stats/limits.ts`, `src/stats/value.ts`
-- Test: `src/stats/value.test.ts`
+- Test: `src/stats/__tests__/value.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -134,7 +136,7 @@ Tests sit next to their source as `*.test.ts`.
 
   `git init` in `Mapka/tilestats` on branch `master` (the spec and this plan are already there). Copy from
   `Mapka/sdk`, adapted: `.yarnrc.yml` (same keys, yarn 4.18), `.gitignore` (+ `vendor/`), `biome.json` extending
-  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `test.include: ["src/**/*.test.ts"]` and
+  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `test.include: ["src/**/__tests__/**/*.test.ts"]` and
   `test.benchmark.include: ["bench/**/*.bench.ts"]`, `runner.config.ts` with
   `lint`, `check`, `build`, `build:watch` tasks, `lerna.json` (sdk's, with `changelogHeaderMessage: "## @mapka/tilestats"`
   and `packages: ["."]`), `.github/workflows/checks.yaml` and `publish.yaml` (sdk's, Node `26`, no `Styles` step),
@@ -153,7 +155,7 @@ Tests sit next to their source as `*.test.ts`.
   `devDependencies` and `scripts` on publish, as in sdk.
 
   `tsconfig.json`: extends `@chyzwar/tsconfig/lib.json`; `outDir`/`tsBuildInfoFile` under `${configDir}/dist`,
-  `target` `ES2025`, `rewriteRelativeImportExtensions: true`, `exclude: ["src/**/*.test.ts", "src/test/**"]`.
+  `target` `ES2025`, `rewriteRelativeImportExtensions: true`, `exclude: ["src/**/__tests__/**"]`.
 
   `scripts/vendor-mlt.ts` exits 0 until Task 8 writes it.
 
@@ -192,7 +194,7 @@ Tests sit next to their source as `*.test.ts`.
   test("resolveLimits rejects maxTop above maxDistinct", () => expect(() => resolveLimits({ maxDistinct: 5, maxTop: 6 })).toThrow(RangeError));
   ```
 
-- [ ] **Step 3: Run** `yarn vitest run src/stats/value.test.ts` — expected: FAIL, modules not found.
+- [ ] **Step 3: Run** `yarn vitest run src/stats/__tests__/value.test.ts` — expected: FAIL, modules not found.
 
 - [ ] **Step 4: Implement `types.ts`, `limits.ts`, `value.ts`**
 
@@ -212,7 +214,7 @@ Tests sit next to their source as `*.test.ts`.
 
 **Files:**
 - Create: `src/stats/hll.ts`
-- Test: `src/stats/hll.test.ts`
+- Test: `src/stats/__tests__/hll.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -257,7 +259,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
   If a reference vector fails, the implementation is wrong: check it against SMHasher's `MurmurHash3_x86_32`, never
   change the expected value.
 
-- [ ] **Step 2: Run** `yarn vitest run src/stats/hll.test.ts` — expected: FAIL.
+- [ ] **Step 2: Run** `yarn vitest run src/stats/__tests__/hll.test.ts` — expected: FAIL.
 - [ ] **Step 3: Implement `hll.ts`** as specified above (`Math.imul` for the 32-bit multiplies).
 - [ ] **Step 4: Run the tests** — expected: PASS.
 - [ ] **Step 5: Commit** `feat(stats): HyperLogLog with a fixed hash`.
@@ -268,7 +270,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/stats/counts.ts`, `src/stats/attribute.ts`
-- Test: `src/stats/attribute.test.ts`
+- Test: `src/stats/__tests__/attribute.test.ts`
 
 **Interfaces:**
 - Consumes: `Val`, `compareVals`, `toTagged`, `fromTagged` (Task 1); `HyperLogLog` (Task 2); `Limits`.
@@ -364,7 +366,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/stats/geometry.ts`, `src/stats/layer.ts`, `src/stats/stats.ts`
-- Test: `src/stats/stats.test.ts`
+- Test: `src/stats/__tests__/stats.test.ts`
 
 **Interfaces:**
 - Consumes: Task 1–3.
@@ -432,9 +434,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 5: The vectorstats output, schema and spec
 
 **Files:**
-- Create: `src/stats/output.ts`, `schema/vectorstats-1.json`, `SPEC.md`, `src/test/schema.ts`
+- Create: `src/stats/output.ts`, `schema/vectorstats-1.json`, `SPEC.md`, `src/__tests__/helpers/schema.ts`
 - Modify: `src/types.ts`, `src/stats/stats.ts` (add `vectorstats()`)
-- Test: `src/stats/output.test.ts`
+- Test: `src/stats/__tests__/output.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -491,7 +493,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
   test("the schema rejects examples on an exact attribute", () => { /* hand-written object → false */ });
   ```
 
-  `src/test/schema.ts` exports `validateVectorStats` (Ajv 2020 over `schema/vectorstats-1.json`), validating
+  `src/__tests__/helpers/schema.ts` exports `validateVectorStats` (Ajv 2020 over `schema/vectorstats-1.json`), validating
   `JSON.parse(JSON.stringify(x))`.
 
 - [ ] **Step 2: Run** — expected: FAIL.
@@ -504,9 +506,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 6: Feature streams, dispatch and the public entry point
 
 **Files:**
-- Create: `src/sources/features.ts`, `src/tilestats.ts`, `src/index.ts`, `src/test/arbitraries.ts`
+- Create: `src/sources/features.ts`, `src/tilestats.ts`, `src/index.ts`, `src/__tests__/helpers/arbitraries.ts`
 - Modify: `src/types.ts` (`Feature`, `Input`, `Options`, `Sample`)
-- Test: `src/sources/features.test.ts`, `src/tilestats.test.ts`, `src/stats/merge.property.test.ts`
+- Test: `src/sources/__tests__/features.test.ts`, `src/__tests__/tilestats.test.ts`, `src/stats/__tests__/merge.property.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -585,8 +587,8 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/decode/decompress.ts`, `src/decode/protobuf.ts`, `src/decode/mvt.ts`, `src/decode/tile.ts`,
-  `src/test/mvt-encode.ts`
-- Test: `src/decode/decompress.test.ts`, `src/decode/mvt.test.ts`
+  `src/__tests__/helpers/mvt-encode.ts`
+- Test: `src/decode/__tests__/decompress.test.ts`, `src/decode/__tests__/mvt.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -658,7 +660,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 **Files:**
 - Create: `scripts/vendor-mlt.ts` (replacing the stub), `src/decode/mlt.ts`
 - Modify: `src/decode/tile.ts` (`"mlt"` branch)
-- Test: `src/decode/mlt.test.ts`
+- Test: `src/decode/__tests__/mlt.test.ts`
 
 **Interfaces:**
 - Consumes: `addMvtTile`, `encodeMvt` (Task 7).
@@ -705,9 +707,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/sources/source.ts`, `src/sources/pmtiles.ts`, `src/run/sample.ts`, `src/run/pool.ts` (inline path
-  only), `src/test/pmtiles-write.ts`
+  only), `src/__tests__/helpers/pmtiles-write.ts`
 - Modify: `src/tilestats.ts` (wire `.pmtiles`)
-- Test: `src/sources/pmtiles.test.ts`, `src/run/sample.test.ts`
+- Test: `src/sources/__tests__/pmtiles.test.ts`, `src/run/__tests__/sample.test.ts`
 
 **Interfaces:**
 - Produces (`sources/source.ts`):
@@ -791,7 +793,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 **Files:**
 - Create: `src/run/worker.ts`
 - Modify: `src/run/pool.ts`
-- Test: `src/run/pool.test.ts`
+- Test: `src/run/__tests__/pool.test.ts`
 
 **Interfaces:**
 - Consumes: `openSource`, `TileRef` (Task 9), `tileDecoder` (Task 7), `Stats.merge`, `Stats.fromJSON` (Task 4).
@@ -831,9 +833,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 11: MBTiles source
 
 **Files:**
-- Create: `src/sources/mbtiles.ts`, `src/test/mbtiles-write.ts`
+- Create: `src/sources/mbtiles.ts`, `src/__tests__/helpers/mbtiles-write.ts`
 - Modify: `src/sources/source.ts` (`"mbtiles"` in `openSource`), `src/tilestats.ts` (wire `.mbtiles`)
-- Test: `src/sources/mbtiles.test.ts`
+- Test: `src/sources/__tests__/mbtiles.test.ts`
 
 **Interfaces:**
 - Consumes: `TileSource`, `TileRef`, `collectArchive`, `isGzip`, `decompress`.
@@ -868,7 +870,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/cli.ts`
-- Test: `src/cli.test.ts`
+- Test: `src/__tests__/cli.test.ts`
 
 **Interfaces:**
 - Consumes: `tilestats`, `openSource` (for `metadata()`).

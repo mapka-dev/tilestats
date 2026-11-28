@@ -363,7 +363,7 @@ src/
   sources/   source  features  pmtiles  mbtiles      ← list() + read()
   decode/    decompress  protobuf  mvt  mlt  tile     ← tileDecoder()
   run/       sample  pool  worker
-  test/      helpers
+  <area>/__tests__/   tests; __tests__/helpers/ test helpers
 schema/  scripts/  vendor/  SPEC.md
 ```
 
