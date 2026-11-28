@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { resolveLimits } from "./limits.ts";
-import { compareVals, fromTagged, normalize, toTagged, truncate } from "./value.ts";
+import { resolveLimits } from "../limits.ts";
+import { compareVals, fromTagged, normalize, toTagged, truncate } from "../value.ts";
 
 test("a safe bigint becomes a number", () =>
   expect(normalize(5n, 256)).toEqual({ type: "number", key: "n5", value: 5 }));

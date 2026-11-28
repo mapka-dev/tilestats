@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { AttributeStats } from "./attribute.ts";
-import { ZoomCounts } from "./counts.ts";
-import { resolveLimits } from "./limits.ts";
-import { normalize, type Val } from "./value.ts";
+import { AttributeStats } from "../attribute.ts";
+import { ZoomCounts } from "../counts.ts";
+import { resolveLimits } from "../limits.ts";
+import { normalize, type Val } from "../value.ts";
 
 const L = resolveLimits({ maxDistinct: 3, maxTop: 2, maxExamples: 2 });
 const v = (raw: unknown): Val => {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HyperLogLog, murmur3 } from "./hll.ts";
+import { HyperLogLog, murmur3 } from "../hll.ts";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 

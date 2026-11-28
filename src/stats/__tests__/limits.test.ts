@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DEFAULT_LIMITS, resolveLimits } from "./limits.ts";
+import { DEFAULT_LIMITS, resolveLimits } from "../limits.ts";
 
 test("default limits match the spec", () =>
   expect(DEFAULT_LIMITS).toEqual({

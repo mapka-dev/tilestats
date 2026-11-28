@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { simpleGeometry } from "./geometry.ts";
-import { resolveLimits } from "./limits.ts";
-import { Stats, type StatsJSON } from "./stats.ts";
-import { normalize } from "./value.ts";
+import { simpleGeometry } from "../geometry.ts";
+import { resolveLimits } from "../limits.ts";
+import { Stats, type StatsJSON } from "../stats.ts";
+import { normalize } from "../value.ts";
 
 const v = (raw: unknown) => {
   const val = normalize(raw, 256);
