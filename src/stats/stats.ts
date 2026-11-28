@@ -1,15 +1,11 @@
+import type { z } from "zod";
 import type { Limits, VectorStats } from "../types.ts";
-import { isRecord } from "./counts.ts";
-import { DEFAULT_LIMITS, resolveLimits } from "./limits.ts";
-import { LayerStats, type LayerJSON } from "./layer.ts";
+import { DEFAULT_LIMITS } from "./limits.ts";
+import { LayerStats } from "./layer.ts";
 import { toVectorStats } from "./output.ts";
+import { StatsJSONSchema } from "./schema.ts";
 
-export interface StatsJSON {
-  version: 1;
-  limits: Limits;
-  zoomed: boolean;
-  layers: Record<string, LayerJSON>;
-}
+export type StatsJSON = z.infer<typeof StatsJSONSchema>;
 
 const limitNames = Object.keys(DEFAULT_LIMITS) as (keyof Limits)[];
 
@@ -64,24 +60,10 @@ export class Stats {
   }
 
   static fromJSON(json: unknown): Stats {
-    if (!isRecord(json) || json.version !== 1) {
-      throw new Error(
-        `Unsupported stats version ${isRecord(json) ? String(json.version) : String(json)}`,
-      );
-    }
-    if (
-      !isRecord(json.limits) ||
-      Object.keys(json.limits).sort().join() !== [...limitNames].sort().join()
-    ) {
-      throw new TypeError("The stats limits must have exactly the five limits");
-    }
-    const limits = resolveLimits(json.limits as Partial<Limits>);
-    if (typeof json.zoomed !== "boolean" || !isRecord(json.layers)) {
-      throw new TypeError("The stats need a boolean zoomed and a layers object");
-    }
-    const stats = new Stats(limits, json.zoomed);
-    for (const [name, layer] of Object.entries(json.layers)) {
-      stats.layers.set(name, LayerStats.fromJSON(layer, limits, json.zoomed));
+    const state = StatsJSONSchema.parse(json);
+    const stats = new Stats({ ...state.limits }, state.zoomed);
+    for (const [name, layer] of Object.entries(state.layers)) {
+      stats.layers.set(name, LayerStats.fromJSON(layer, stats.limits, stats.zoomed));
     }
     return stats;
   }

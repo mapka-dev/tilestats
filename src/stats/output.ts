@@ -21,32 +21,53 @@ function compareNames(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function bound(val: Val): number | RawInteger {
+  if (typeof val.value === "bigint") {
+    return JSON.rawJSON(val.value.toString());
+  }
+  if (typeof val.value === "number") {
+    return val.value;
+  }
+  throw new TypeError(`A ${val.type} is not a bound`);
+}
+
+function toValues(stats: AttributeStats): VectorStatsAttribute["values"] {
+  const distinct = stats.distinct();
+  if (stats.exact) {
+    return { exact: true, distinct, top: stats.top().map(([val, count]) => [outputValue(val), count]) };
+  }
+  return { exact: false, distinct, examples: stats.examples().map(outputValue) };
+}
+
 function toAttribute(attribute: string, stats: AttributeStats): VectorStatsAttribute {
-  const types = {} as VectorStatsAttribute["types"];
+  const types: VectorStatsAttribute["types"] = {};
   for (const type of ["string", "number", "bigint", "boolean", "json"] as const) {
     const n = stats.types.get(type);
     if (n !== undefined) {
       types[type] = n;
     }
   }
-  const out: VectorStatsAttribute = {
-    attribute,
-    present: stats.present.toJSON(),
-    types,
-    distinct: stats.distinct(),
-    exact: stats.exact,
-  };
-  if (stats.exact) {
-    out.top = stats.top().map(([val, count]) => [outputValue(val), count]);
-  } else {
-    out.examples = stats.examples().map(outputValue);
+  const present = stats.present.toJSON();
+  const values = toValues(stats);
+  const range =
+    stats.min !== undefined && stats.max !== undefined
+      ? { min: bound(stats.min), max: bound(stats.max), integer: stats.integer }
+      : undefined;
+  const kinds = new Set(Object.keys(types).map((type) => (type === "bigint" ? "number" : type)));
+  const [kind] = kinds;
+  if (kinds.size !== 1) {
+    return { attribute, present, type: "mixed", types, ...range, values };
   }
-  if (stats.min !== undefined && stats.max !== undefined) {
-    out.min = outputValue(stats.min) as number | RawInteger;
-    out.max = outputValue(stats.max) as number | RawInteger;
-    out.integer = stats.integer;
+  if (kind === "number") {
+    if (range === undefined) {
+      throw new Error(`The number attribute ${attribute} has no range`);
+    }
+    return { attribute, present, type: "number", types, ...range, values };
   }
-  return out;
+  if (kind === "string" || kind === "boolean" || kind === "json") {
+    return { attribute, present, type: kind, types, values };
+  }
+  throw new Error(`Unknown value type ${kind}`);
 }
 
 function toLayer(layer: string, stats: LayerStats): VectorStatsLayer {

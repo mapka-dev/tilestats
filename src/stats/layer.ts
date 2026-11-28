@@ -1,13 +1,11 @@
+import type { z } from "zod";
 import type { Limits } from "../types.ts";
-import { AttributeStats, type AttributeJSON } from "./attribute.ts";
-import { asCount, type CountsJSON, isRecord, ZoomCounts } from "./counts.ts";
+import { AttributeStats } from "./attribute.ts";
+import { ZoomCounts } from "./counts.ts";
 import type { SimpleGeometry } from "./geometry.ts";
+import type { LayerJSONSchema } from "./schema.ts";
 
-export interface LayerJSON {
-  count: CountsJSON;
-  geometry: Partial<Record<SimpleGeometry, number>>;
-  attributes: Record<string, AttributeJSON>;
-}
+export type LayerJSON = z.infer<typeof LayerJSONSchema>;
 
 const geometryOrder: SimpleGeometry[] = ["Point", "LineString", "Polygon"];
 
@@ -80,7 +78,7 @@ export class LayerStats {
   }
 
   toJSON(): LayerJSON {
-    const geometry: Partial<Record<SimpleGeometry, number>> = {};
+    const geometry: LayerJSON["geometry"] = {};
     for (const type of geometryOrder) {
       const n = this.geometry.get(type);
       if (n !== undefined) {
@@ -98,26 +96,17 @@ export class LayerStats {
     };
   }
 
-  static fromJSON(input: unknown, limits: Limits, zoomed: boolean): LayerStats {
-    if (!isRecord(input) || !isRecord(input.geometry) || !isRecord(input.attributes)) {
-      throw new TypeError("A layer must have count, geometry and attributes");
-    }
+  static fromJSON(json: LayerJSON, limits: Limits, zoomed: boolean): LayerStats {
     const layer = new LayerStats(limits, zoomed);
-    layer.count.merge(ZoomCounts.fromJSON(input.count, zoomed));
-    for (const [type, n] of Object.entries(input.geometry)) {
-      if (!geometryOrder.includes(type as SimpleGeometry)) {
-        throw new TypeError(`Unknown geometry ${type}`);
+    layer.count.merge(ZoomCounts.fromJSON(json.count, zoomed));
+    for (const type of geometryOrder) {
+      const n = json.geometry[type];
+      if (n !== undefined) {
+        layer.geometry.set(type, n);
       }
-      layer.geometry.set(type as SimpleGeometry, asCount(n, `count of geometry ${type}`));
     }
-    const names = Object.keys(input.attributes);
-    if (names.length > limits.maxAttributes) {
-      throw new TypeError(
-        `A layer has at most ${limits.maxAttributes} attributes, got ${names.length}`,
-      );
-    }
-    for (const name of names) {
-      layer.attributes.set(name, AttributeStats.fromJSON(input.attributes[name], limits, zoomed));
+    for (const [name, attribute] of Object.entries(json.attributes)) {
+      layer.attributes.set(name, AttributeStats.fromJSON(attribute, limits, zoomed));
     }
     layer.trim();
     return layer;

@@ -20,27 +20,24 @@ validates against it.
     "attributes": [{
       "attribute": "class",
       "present": { "4": 812, "10": 96000, "14": 1234000 },
+      "type": "string",
       "types": { "string": 1234000 },
-      "distinct": 23,
-      "exact": true,
-      "top": [["motorway", 50211], ["primary", 40000]]
+      "values": { "exact": true, "distinct": 23, "top": [["motorway", 50211], ["primary", 40000]] }
     }, {
       "attribute": "layer",
       "present": { "12": 30000, "14": 52000 },
+      "type": "number",
       "types": { "number": 52000 },
-      "distinct": 9,
-      "exact": true,
-      "top": [[0, 40000], [1, 9000]],
       "min": -2,
       "max": 5,
-      "integer": true
+      "integer": true,
+      "values": { "exact": true, "distinct": 9, "top": [[0, 40000], [1, 9000]] }
     }, {
       "attribute": "name",
       "present": { "8": 9000, "14": 640000 },
+      "type": "string",
       "types": { "string": 640000 },
-      "distinct": 182000,
-      "exact": false,
-      "examples": ["Aleja Jana Pawła II", "Aleje Jerozolimskie"]
+      "values": { "exact": false, "distinct": 182000, "examples": ["Aleja Jana Pawła II", "Aleje Jerozolimskie"] }
     }]
   }]
 }
@@ -52,8 +49,12 @@ The document is an object with exactly `version` (the number `1`) and `layers`, 
 appear, at any level.
 
 Each layer has `layer` (its name), `count`, `geometry` and `attributes`. Each attribute has `attribute` (its name),
-`present`, `types`, `distinct` and `exact`, then either `top` or `examples`, then, for numeric attributes only, `min`,
-`max` and `integer`, in that order.
+`present`, `type`, `types`, then `min`, `max` and `integer` where `type` allows them, then `values`, in that order.
+
+`type` is the kind of the attribute and the discriminator of its shape: `string`, `number`, `boolean` or `json` when
+every value has that kind (numbers and bigints are both `number`), else `mixed`. A `number` attribute always has `min`,
+`max` and `integer`. A `mixed` attribute has them exactly when `types` has `number` or `bigint`. `string`, `boolean`
+and `json` attributes never have them.
 
 ## Layer count and attribute present
 
@@ -79,7 +80,7 @@ their single form. Types never seen are absent, and so are features without geom
 
 ## types
 
-An object with the number of values per type among `string`, `number`, `bigint`, `boolean` and `json`. Types never
+Present on every attribute: it is where a reader tells bigints from numbers. An object with the number of values per type among `string`, `number`, `bigint`, `boolean` and `json`. Types never
 seen are absent. `null` and missing values count as absent, not as a type.
 
 ## bigint
@@ -102,7 +103,9 @@ const stats = JSON.parse(text, (key, value, context) =>
 ```
 
 This turns every integer written outside the safe range into a `bigint`, in `top`, `examples`, `min` and `max`.
-Integers inside the safe range stay numbers.
+Integers inside the safe range stay numbers. A JavaScript `number` of magnitude 2^53 or more is also written as plain
+digits (below 10^21, where JavaScript switches to exponent notation), so the reviver turns it into a `bigint` too, and
+`types` is what tells a bigint from a number.
 
 ## json
 
@@ -111,11 +114,12 @@ counted as its canonical JSON text: no whitespace, object keys sorted by code un
 count as one whatever their key order. In `top` and `examples` it appears as that text, a string, truncated like any
 string. Bigints inside it are written with all their digits. Keys inside nested values get no statistics in version 1.
 
-## distinct, exact, top and examples
+## values
 
-`distinct` is the number of distinct values. `exact` is true when `distinct` is at most the distinct limit
-(`maxDistinct`, default 1000). Then every value was counted exactly, and `top` holds the `maxTop` (default 100) most
-frequent values as `[value, count]` pairs, ordered by count descending, then by value order. `examples` is absent.
+`values` describes the distinct values and is itself discriminated by `exact`. `distinct` is the number of distinct
+values. `exact` is true when `distinct` is at most the distinct limit (`maxDistinct`, default 1000). Then every value
+was counted exactly, and `top` holds the `maxTop` (default 100) most frequent values as `[value, count]` pairs, ordered
+by count descending, then by value order. `examples` is absent.
 
 Above the limit, `distinct` is a HyperLogLog estimate (see below), `exact` is false, `top` is absent and `examples`
 holds the `maxExamples` (default 10) smallest values in value order, without counts.
@@ -129,7 +133,8 @@ units, never between the halves of a surrogate pair) before anything else sees t
 
 ## min, max and integer
 
-Present when the attribute has numbers or bigints, and absent otherwise. `min` and `max` are taken over both exactly;
+Present as `type` says: always on `number`, never on `string`, `boolean` and `json`, and on `mixed` when it has numbers
+or bigints. `min` and `max` are taken over both exactly;
 a bigint bound is written with all its digits. `integer` is true when every number is an integer; bigints always are.
 
 ## Limits

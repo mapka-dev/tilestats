@@ -6,7 +6,8 @@ export interface Val {
   readonly value: string | number | bigint | boolean;
 }
 
-export type TaggedValue = string | number | boolean | { bigint: string } | { json: string };
+const minSafe = BigInt(Number.MIN_SAFE_INTEGER);
+const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
 
 export function truncate(text: string, max: number): string {
   if (text.length <= max) {
@@ -74,7 +75,7 @@ export function normalize(raw: unknown, maxStringLength: number): Val | undefine
       return { type: "number", key: `n${String(value)}`, value };
     }
     case "bigint":
-      if (raw >= BigInt(Number.MIN_SAFE_INTEGER) && raw <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      if (raw >= minSafe && raw <= maxSafe) {
         const value = Number(raw);
         return { type: "number", key: `n${String(value)}`, value };
       }
@@ -129,29 +130,38 @@ export function compareVals(a: Val, b: Val): number {
   return compareText(a.key, b.key);
 }
 
-export function toTagged(val: Val): TaggedValue {
-  switch (val.type) {
-    case "bigint":
-      return { bigint: (val.value as bigint).toString() };
-    case "json":
-      return { json: val.value as string };
-    default:
-      return val.value as string | number | boolean;
+export function fromKey(key: string): Val {
+  const text = key.slice(1);
+  switch (key[0]) {
+    case "s":
+      return { type: "string", key, value: text };
+    case "b":
+      if (text === "1" || text === "0") {
+        return { type: "boolean", key, value: text === "1" };
+      }
+      break;
+    case "n": {
+      const value = Number(text);
+      // Only the text normalize writes, so that equal numbers have equal keys.
+      if (Number.isFinite(value) && String(value) === text) {
+        return { type: "number", key, value };
+      }
+      break;
+    }
+    case "i":
+      if (/^-?[1-9]\d*$/.test(text)) {
+        const value = BigInt(text);
+        if (value < minSafe || value > maxSafe) {
+          return { type: "bigint", key, value };
+        }
+      }
+      break;
+    case "j":
+      // Truncated json text need not parse, so only its first character is checked.
+      if (text[0] === "{" || text[0] === "[") {
+        return { type: "json", key, value: text };
+      }
+      break;
   }
-}
-
-export function fromTagged(tagged: TaggedValue): Val {
-  if (typeof tagged === "string") {
-    return { type: "string", key: `s${tagged}`, value: tagged };
-  }
-  if (typeof tagged === "number") {
-    return { type: "number", key: `n${String(tagged)}`, value: tagged };
-  }
-  if (typeof tagged === "boolean") {
-    return { type: "boolean", key: tagged ? "b1" : "b0", value: tagged };
-  }
-  if ("bigint" in tagged) {
-    return { type: "bigint", key: `i${tagged.bigint}`, value: BigInt(tagged.bigint) };
-  }
-  return { type: "json", key: `j${tagged.json}`, value: tagged.json };
+  throw new TypeError(`Malformed value key ${JSON.stringify(key)}`);
 }

@@ -1,4 +1,10 @@
-import type { SimpleGeometry } from "./stats/geometry.ts";
+import type { z } from "zod";
+import type {
+  CountsSchema,
+  VectorStatsAttributeSchema,
+  VectorStatsLayerSchema,
+  VectorStatsSchema,
+} from "./stats/schema.ts";
 
 export type GeometryType = "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon";
 
@@ -21,29 +27,10 @@ export type RawInteger = { readonly rawJSON: string };
 
 export type OutputValue = string | number | boolean | RawInteger;
 
-export type Counts = number | Record<string, number>;
+export type Counts = z.infer<typeof CountsSchema>;
 
-export interface VectorStatsAttribute {
-  attribute: string;
-  present: Counts;
-  types: Partial<Record<ValueType, number>>;
-  distinct: number;
-  exact: boolean;
-  top?: [OutputValue, number][];
-  examples?: OutputValue[];
-  min?: number | RawInteger;
-  max?: number | RawInteger;
-  integer?: boolean;
-}
+export type VectorStatsAttribute = z.infer<typeof VectorStatsAttributeSchema>;
 
-export interface VectorStatsLayer {
-  layer: string;
-  count: Counts;
-  geometry: Partial<Record<SimpleGeometry, number>>;
-  attributes: VectorStatsAttribute[];
-}
+export type VectorStatsLayer = z.infer<typeof VectorStatsLayerSchema>;
 
-export interface VectorStats {
-  version: 1;
-  layers: VectorStatsLayer[];
-}
+export type VectorStats = z.infer<typeof VectorStatsSchema>;

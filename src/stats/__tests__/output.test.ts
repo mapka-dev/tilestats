@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { validateVectorStats } from "../../__tests__/helpers/schema.ts";
 import { resolveLimits } from "../limits.ts";
+import { VectorStatsSchema } from "../schema.ts";
 import { Stats } from "../stats.ts";
 import { normalize } from "../value.ts";
 
@@ -34,21 +34,19 @@ describe("vectorstats", () => {
             {
               attribute: "class",
               present: { 14: 1 },
+              type: "string",
               types: { string: 1 },
-              distinct: 1,
-              exact: true,
-              top: [["primary", 1]],
+              values: { exact: true, distinct: 1, top: [["primary", 1]] },
             },
             {
               attribute: "id",
               present: { 14: 1 },
+              type: "number",
               types: { bigint: 1 },
-              distinct: 1,
-              exact: true,
-              top: [[9223372036854776000, 1]],
               min: 9223372036854776000,
               max: 9223372036854776000,
               integer: true,
+              values: { exact: true, distinct: 1, top: [[9223372036854776000, 1]] },
             },
           ],
         },
@@ -58,31 +56,24 @@ describe("vectorstats", () => {
 
   test("attribute keys appear in the documented order", () => {
     const [attribute] = small().vectorstats().layers[0].attributes;
-    expect(Object.keys(attribute)).toEqual([
-      "attribute",
-      "present",
-      "types",
-      "distinct",
-      "exact",
-      "top",
-    ]);
+    expect(Object.keys(attribute)).toEqual(["attribute", "present", "type", "types", "values"]);
     const id = small().vectorstats().layers[0].attributes[1];
     expect(Object.keys(id)).toEqual([
       "attribute",
       "present",
+      "type",
       "types",
-      "distinct",
-      "exact",
-      "top",
       "min",
       "max",
       "integer",
+      "values",
     ]);
   });
 
   test("bigints are written with all their digits", () => {
     const text = JSON.stringify(small().vectorstats());
     expect(text).toContain('"top":[[9223372036854775807,1]]');
+    expect(text).toContain('"type":"number","types":{"bigint":1}');
     expect(text).toContain('"min":9223372036854775807');
     expect(text).toContain('"max":9223372036854775807');
   });
@@ -95,10 +86,10 @@ describe("vectorstats", () => {
       layer.attribute("name")?.add(v(name), null);
     }
     const [attribute] = s.vectorstats().layers[0].attributes;
-    expect(attribute.exact).toBe(false);
-    expect(attribute.examples).toEqual(["a", "b", "c", "d"]);
-    expect("top" in attribute).toBe(false);
-    expect(attribute.distinct).toBeGreaterThan(3);
+    expect(attribute.values.exact).toBe(false);
+    expect(attribute.values).toHaveProperty("examples", ["a", "b", "c", "d"]);
+    expect("top" in attribute.values).toBe(false);
+    expect(attribute.values.distinct).toBeGreaterThan(3);
     expect(s.vectorstats().layers[0].count).toBe(4);
   });
 
@@ -108,7 +99,8 @@ describe("vectorstats", () => {
     layer.addFeature("Point", null);
     layer.attribute("tags")?.add(v({ b: 1, a: 2 }), null);
     const [attribute] = s.vectorstats().layers[0].attributes;
-    expect(attribute.top).toEqual([['{"a":2,"b":1}', 1]]);
+    expect(attribute.type).toBe("json");
+    expect(attribute.values).toHaveProperty("top", [['{"a":2,"b":1}', 1]]);
     expect(attribute.types).toEqual({ json: 1 });
   });
 
@@ -129,6 +121,30 @@ describe("vectorstats", () => {
     expect(attribute).not.toHaveProperty("integer");
   });
 
+  test("type is the single kind of the values, numbers and bigints both number, else mixed", () => {
+    const s = new Stats(resolveLimits(), false);
+    const layer = s.layer("l");
+    layer.addFeature("Point", null);
+    layer.attribute("s")?.add(v("a"), null);
+    layer.attribute("b")?.add(v(true), null);
+    layer.attribute("n")?.add(v(1), null);
+    layer.attribute("n")?.add(v(2n ** 63n - 1n), null);
+    layer.attribute("m")?.add(v("a"), null);
+    layer.attribute("m")?.add(v(1.5), null);
+    layer.attribute("t")?.add(v("a"), null);
+    layer.attribute("t")?.add(v(true), null);
+    const byName = Object.fromEntries(s.vectorstats().layers[0].attributes.map((a) => [a.attribute, a]));
+    expect(Object.entries(byName).map(([name, a]) => [name, a.type])).toEqual([
+      ["b", "boolean"],
+      ["m", "mixed"],
+      ["n", "number"],
+      ["s", "string"],
+      ["t", "mixed"],
+    ]);
+    expect(byName.m).toMatchObject({ min: 1.5, max: 1.5, integer: false });
+    expect(byName.t).not.toHaveProperty("min");
+  });
+
   test("output validates against the schema", () => {
     const zoomed = new Stats(resolveLimits({ maxDistinct: 3, maxTop: 3 }), true);
     const layer = zoomed.layer("mixed");
@@ -144,53 +160,9 @@ describe("vectorstats", () => {
     const plain = new Stats(resolveLimits(), false);
     plain.layer("p").addFeature(null, null);
     plain.layer("p").attribute("a")?.add(v(1), null);
-    expect(validateVectorStats(zoomed.vectorstats())).toBe(true);
-    expect(validateVectorStats(plain.vectorstats())).toBe(true);
-    expect(validateVectorStats(small().vectorstats())).toBe(true);
-    expect(validateVectorStats(new Stats(resolveLimits(), false).vectorstats())).toBe(true);
-  });
-
-  test("the schema rejects examples on an exact attribute", () => {
-    const doc = {
-      version: 1,
-      layers: [
-        {
-          layer: "l",
-          count: 1,
-          geometry: {},
-          attributes: [
-            {
-              attribute: "a",
-              present: 1,
-              types: { string: 1 },
-              distinct: 1,
-              exact: true,
-              examples: ["x"],
-            },
-          ],
-        },
-      ],
-    };
-    expect(validateVectorStats(doc)).toBe(false);
-  });
-
-  test("the schema rejects an estimated attribute with top and unknown keys", () => {
-    const attribute = {
-      attribute: "a",
-      present: 1,
-      types: { string: 1 },
-      distinct: 5000,
-      exact: false,
-      top: [["x", 1]],
-    };
-    const doc = (a: object) => ({
-      version: 1,
-      layers: [{ layer: "l", count: 1, geometry: {}, attributes: [a] }],
-    });
-    expect(validateVectorStats(doc(attribute))).toBe(false);
-    expect(validateVectorStats(doc({ ...attribute, top: undefined, examples: ["x"] }))).toBe(true);
-    expect(
-      validateVectorStats(doc({ ...attribute, top: undefined, examples: ["x"], extra: 1 })),
-    ).toBe(false);
+    for (const stats of [zoomed, plain, small(), new Stats(resolveLimits(), false)]) {
+      const output = stats.vectorstats();
+      expect(VectorStatsSchema.parse(output)).toEqual(output);
+    }
   });
 });

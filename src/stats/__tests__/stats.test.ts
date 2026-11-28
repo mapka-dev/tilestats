@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 import { simpleGeometry } from "../geometry.ts";
 import { resolveLimits } from "../limits.ts";
 import { Stats, type StatsJSON } from "../stats.ts";
@@ -134,7 +135,8 @@ describe("state", () => {
       .attribute("id")
       ?.add(v(2n ** 63n - 1n), null);
     const text = JSON.stringify(s.toJSON());
-    expect(text).toContain('{"bigint":"9223372036854775807"}');
+    expect(text).toContain('"range":{"min":"i9223372036854775807","max":"i9223372036854775807","integer":true}');
+    expect(text).toContain('"values":[["i9223372036854775807",1]]');
     expect(Stats.fromJSON(JSON.parse(text)).toJSON()).toEqual(s.toJSON());
   });
 
@@ -156,12 +158,13 @@ describe("state", () => {
   });
 
   test("an unknown state version fails", () =>
-    expect(() => Stats.fromJSON({ version: 2 })).toThrow(/version/));
+    expect(() => Stats.fromJSON({ version: 2 })).toThrow(/Unsupported stats version 2/));
 });
 
 describe("fromJSON rejects invalid state", () => {
   type Path = (string | number)[];
   type Edit = [Path, unknown];
+  type Row = [string, Edit[], Path];
   const small = resolveLimits({ maxDistinct: 2, maxTop: 1, maxExamples: 2, maxAttributes: 2 });
 
   function apply(base: unknown, edits: Edit[]): unknown {
@@ -177,6 +180,16 @@ describe("fromJSON rejects invalid state", () => {
     return JSON.parse(JSON.stringify(root));
   }
 
+  function issuePaths(json: unknown): string[] {
+    try {
+      Stats.fromJSON(json);
+    } catch (error) {
+      expect(error).toBeInstanceOf(z.ZodError);
+      return (error as z.ZodError).issues.map((issue) => issue.path.join("/"));
+    }
+    throw new Error("the state was accepted");
+  }
+
   const exact = build(small).toJSON();
   const zoomedExact = build(small, true).toJSON();
   const sketchedStats = new Stats(small, false);
@@ -187,47 +200,103 @@ describe("fromJSON rejects invalid state", () => {
       ?.add(v(`n${i}`), null);
   }
   const sketched = sketchedStats.toJSON();
+  const validSketch = sketched.layers.l.attributes.a.sketch;
 
-  const name = ["layers", "roads", "attributes", "name"];
-  const rows: [string, Edit[]][] = [
-    ["version 2", [[["version"], 2]]],
-    ["limits that fail resolveLimits", [[["limits", "maxTop"], 9999]]],
-    ["limits with a missing field", [[["limits", "maxTop"], undefined]]],
-    ["limits with an unknown field", [[["limits", "extra"], 1]]],
-    ["zoomed that is not a boolean", [[["zoomed"], 1]]],
-    ["zoomed true with a plain layer count", [[["zoomed"], true]]],
-    ["layers that is not a record", [[["layers"], []]]],
-    ["a layer count that is a record when not zoomed", [[["layers", "roads", "count"], { 1: 1 }]]],
-    ["a negative layer count", [[["layers", "roads", "count"], -1]]],
-    ["a fractional layer count", [[["layers", "roads", "count"], 1.5]]],
-    ["an unknown geometry", [[["layers", "roads", "geometry", "Multi"], 1]]],
-    ["a negative geometry count", [[["layers", "roads", "geometry", "Point"], -1]]],
+  const roads = ["layers", "roads"];
+  const name = [...roads, "attributes", "name"];
+  const lanes = [...roads, "attributes", "lanes"];
+  const rows: Row[] = [
+    ["version 2", [[["version"], 2]], ["version"]],
+    ["limits that fail resolveLimits", [[["limits", "maxTop"], 9999]], ["limits", "maxTop"]],
+    ["limits with a zero limit", [[["limits", "maxExamples"], 0]], ["limits", "maxExamples"]],
+    ["limits with a missing field", [[["limits", "maxTop"], undefined]], ["limits", "maxTop"]],
+    ["limits with an unknown field", [[["limits", "extra"], 1]], ["limits"]],
+    ["zoomed that is not a boolean", [[["zoomed"], 1]], ["zoomed"]],
+    ["zoomed true with a plain layer count", [[["zoomed"], true]], [...roads, "count"]],
+    ["layers that is not a record", [[["layers"], []]], ["layers"]],
+    ["an unknown layer key", [[[...roads, "extra"], 1]], roads],
+    [
+      "a layer count that is a record when not zoomed",
+      [[[...roads, "count"], { 1: 1 }]],
+      [...roads, "count"],
+    ],
+    ["a negative layer count", [[[...roads, "count"], -1]], [...roads, "count"]],
+    ["a fractional layer count", [[[...roads, "count"], 1.5]], [...roads, "count"]],
+    ["an unknown geometry", [[[...roads, "geometry", "Multi"], 1]], [...roads, "geometry"]],
+    [
+      "a negative geometry count",
+      [[[...roads, "geometry", "Point"], -1]],
+      [...roads, "geometry", "Point"],
+    ],
     [
       "more attributes than maxAttributes",
       [
-        [["layers", "roads", "attributes", "yyy"], exact.layers.roads.attributes.name],
-        [["layers", "roads", "attributes", "zzz"], exact.layers.roads.attributes.name],
+        [[...roads, "attributes", "yyy"], exact.layers.roads.attributes.name],
+        [[...roads, "attributes", "zzz"], exact.layers.roads.attributes.name],
       ],
+      [...roads, "attributes"],
     ],
-    ["a present count that is a record when not zoomed", [[[...name, "present"], { 1: 1 }]]],
-    ["a present count that is negative", [[[...name, "present"], -2]]],
-    ["an integer flag that is not a boolean", [[[...name, "integer"], "yes"]]],
-    ["a min without a max", [[[...name, "min"], 1]]],
-    ["an attribute without values or sketch", [[[...name, "values"], undefined]]],
-    ["an attribute with values and a sketch", [[[...name, "sketch"], "AAAA"]]],
-    ["an attribute with values and examples", [[[...name, "examples"], []]]],
+    ["an unknown attribute key", [[[...name, "extra"], 1]], name],
+    ["an unknown value type", [[[...name, "types", "date"], 1]], [...name, "types"]],
+    [
+      "a present count that is a record when not zoomed",
+      [[[...name, "present"], { 1: 1 }]],
+      [...name, "present"],
+    ],
+    ["a present count that is negative", [[[...name, "present"], -2]], [...name, "present"]],
+    [
+      "an integer flag that is not a boolean",
+      [[[...lanes, "range", "integer"], "yes"]],
+      [...lanes, "range", "integer"],
+    ],
+    ["a range without a max", [[[...lanes, "range", "max"], undefined]], [...lanes, "range", "max"]],
+    [
+      "a range with an unknown key",
+      [[[...lanes, "range", "extra"], 1]],
+      [...lanes, "range"],
+    ],
+    [
+      "a range min that is not numeric",
+      [[[...lanes, "range", "min"], "sa"]],
+      [...lanes, "range", "min"],
+    ],
+    [
+      "a range max that is a malformed key",
+      [[[...lanes, "range", "max"], "n1.0"]],
+      [...lanes, "range", "max"],
+    ],
+    ["numbers without a range", [[[...lanes, "range"], undefined]], [...lanes, "range"]],
+    [
+      "a range on an attribute without numbers",
+      [[[...name, "range"], { min: "n1", max: "n2", integer: true }]],
+      [...name, "range"],
+    ],
+    ["an exact flag that is not a boolean", [[[...name, "exact"], "yes"]], [...name, "exact"]],
+    ["an attribute without values", [[[...name, "values"], undefined]], [...name, "values"]],
+    [
+      "an exact attribute with a sketch",
+      [[[...name, "sketch"], validSketch]],
+      name,
+    ],
+    ["an exact attribute with examples", [[[...name, "examples"], []]], name],
+    [
+      "an estimated flag on values",
+      [[[...name, "exact"], false]],
+      [...name, "sketch"],
+    ],
     [
       "more values than maxDistinct",
       [
         [
           [...name, "values"],
           [
-            ["a", 1],
-            ["b", 1],
-            ["c", 1],
+            ["sa", 1],
+            ["sb", 1],
+            ["sc", 1],
           ],
         ],
       ],
+      [...name, "values"],
     ],
     [
       "duplicate value keys",
@@ -235,73 +304,94 @@ describe("fromJSON rejects invalid state", () => {
         [
           [...name, "values"],
           [
-            ["a", 1],
-            ["a", 1],
+            ["sa", 1],
+            ["sa", 1],
           ],
         ],
       ],
+      [...name, "values", 1],
     ],
-    ["a value count that is zero", [[[...name, "values"], [["a", 0]]]]],
-    ["a malformed bigint value", [[[...name, "values"], [[{ bigint: "x" }, 1]]]]],
+    ["a value count that is zero", [[[...name, "values"], [["sa", 0]]]], [...name, "values", 0, 1]],
+    ["a value that is not a key", [[[...name, "values"], [[1, 1]]]], [...name, "values", 0, 0]],
+    ["a malformed bigint key", [[[...name, "values"], [["ix", 1]]]], [...name, "values", 0, 0]],
+    [
+      "a bigint key in the safe range",
+      [[[...name, "values"], [["i5", 1]]]],
+      [...name, "values", 0, 0],
+    ],
   ];
-  test.each(rows)("%s", (_name, edits) => {
-    expect(() => Stats.fromJSON(apply(exact, edits))).toThrow();
+  test.each(rows)("%s", (_name, edits, path) => {
+    expect(issuePaths(apply(exact, edits))).toContain(path.join("/"));
   });
 
-  const zoomedRows: [string, Edit[]][] = [
-    ["a zoomed layer count that is a number", [[["layers", "roads", "count"], 2]]],
-    ["a zoom key that is not an integer", [[["layers", "roads", "count"], { "1.5": 1 }]]],
-    ["a negative zoom key", [[["layers", "roads", "count"], { "-1": 1 }]]],
-    ["a negative zoom count", [[["layers", "roads", "count"], { 1: -1 }]]],
-    ["a zoomed present count that is a number", [[[...name, "present"], 2]]],
+  const zoomedRows: Row[] = [
+    ["a zoomed layer count that is a number", [[[...roads, "count"], 2]], [...roads, "count"]],
+    [
+      "a zoom key that is not an integer",
+      [[[...roads, "count"], { "1.5": 1 }]],
+      [...roads, "count"],
+    ],
+    ["a negative zoom key", [[[...roads, "count"], { "-1": 1 }]], [...roads, "count"]],
+    ["a negative zoom count", [[[...roads, "count"], { 1: -1 }]], [...roads, "count", "1"]],
+    ["a zoomed present count that is a number", [[[...name, "present"], 2]], [...name, "present"]],
   ];
-  test.each(zoomedRows)("%s", (_name, edits) => {
-    expect(() => Stats.fromJSON(apply(zoomedExact, edits))).toThrow();
+  test.each(zoomedRows)("%s", (_name, edits, path) => {
+    expect(issuePaths(apply(zoomedExact, edits))).toContain(path.join("/"));
   });
 
   const sketch = ["layers", "l", "attributes", "a"];
-  const sketchRows: [string, Edit[]][] = [
-    ["a sketch that is not a string", [[[...sketch, "sketch"], 7]]],
-    ["a sketch of the wrong size", [[[...sketch, "sketch"], "AAAA"]]],
-    ["a sketch without examples", [[[...sketch, "examples"], undefined]]],
-    ["a sketch with values", [[[...sketch, "values"], []]]],
+  const sketchRows: Row[] = [
+    ["a sketch that is not a string", [[[...sketch, "sketch"], 7]], [...sketch, "sketch"]],
+    ["a sketch of the wrong size", [[[...sketch, "sketch"], "AAAA"]], [...sketch, "sketch"]],
+    ["an exact flag set on a sketched state", [[[...sketch, "exact"], true]], [...sketch, "values"]],
+    ["a sketch without examples", [[[...sketch, "examples"], undefined]], [...sketch, "examples"]],
+    ["examples without a sketch", [[[...sketch, "sketch"], undefined]], [...sketch, "sketch"]],
+    ["a sketch with values", [[[...sketch, "values"], []]], sketch],
     [
       "more examples than maxExamples",
       [
         [
           [...sketch, "examples"],
-          ["a", "b", "c"],
+          ["sa", "sb", "sc"],
         ],
       ],
+      [...sketch, "examples"],
     ],
     [
       "unsorted examples",
       [
         [
           [...sketch, "examples"],
-          ["b", "a"],
+          ["sb", "sa"],
         ],
       ],
+      [...sketch, "examples", 1],
     ],
     [
       "duplicate examples",
       [
         [
           [...sketch, "examples"],
-          ["a", "a"],
+          ["sa", "sa"],
         ],
       ],
+      [...sketch, "examples", 1],
+    ],
+    [
+      "an example that is a malformed key",
+      [[[...sketch, "examples"], ["x1"]]],
+      [...sketch, "examples", 0],
     ],
   ];
-  test.each(sketchRows)("%s", (_name, edits) => {
-    expect(() => Stats.fromJSON(apply(sketched, edits))).toThrow();
+  test.each(sketchRows)("%s", (_name, edits, path) => {
+    expect(issuePaths(apply(sketched, edits))).toContain(path.join("/"));
   });
 
   test.each([
     ["a number", 5],
     ["null", null],
   ])("%s is not a state", (_name, json) => {
-    expect(() => Stats.fromJSON(json)).toThrow();
+    expect(issuePaths(json)).toContain("");
   });
 
   test("the valid fixtures load", () => {

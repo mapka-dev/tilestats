@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { resolveLimits } from "../limits.ts";
-import { compareVals, fromTagged, normalize, toTagged, truncate } from "../value.ts";
+import { compareVals, fromKey, normalize, truncate } from "../value.ts";
 
 test("a safe bigint becomes a number", () =>
   expect(normalize(5n, 256)).toEqual({ type: "number", key: "n5", value: 5 }));
@@ -58,12 +58,32 @@ test("values order booleans, numerics, strings, json", () => {
   expect(sorted).toEqual(["b0", "b1", "n-1", "n3", "i1152921504606846976", "sa", "sb", "j[]"]);
 });
 
-test("tagged values round trip", () => {
-  for (const raw of ["s", 1.5, true, 2n ** 63n, { a: 1 }]) {
+const everyType = ["s", "", 1.5, -3, 0, 1e21, true, false, 2n ** 63n, -(2n ** 63n), { a: 1 }, [1]];
+
+test("values round trip through their keys", () => {
+  for (const raw of everyType) {
     const val = normalize(raw, 256) as NonNullable<ReturnType<typeof normalize>>;
-    expect(fromTagged(JSON.parse(JSON.stringify(toTagged(val))))).toEqual(val);
+    expect(fromKey(val.key)).toEqual(val);
   }
 });
+
+test.each([
+  [""],
+  ["x1"],
+  ["b2"],
+  ["i5"],
+  ["i9007199254740991"],
+  ["i09223372036854775807"],
+  ["i-0"],
+  ["ix"],
+  ["nNaN"],
+  ["nInfinity"],
+  ["n"],
+  ["n1.0"],
+  ["n-0"],
+  ["jabc"],
+  ["j"],
+])("%o is a malformed key", (key) => expect(() => fromKey(key)).toThrow(TypeError));
 
 test("resolveLimits rejects maxTop above maxDistinct", () =>
   expect(() => resolveLimits({ maxDistinct: 5, maxTop: 6 })).toThrow(RangeError));

@@ -1,46 +1,13 @@
+import type { z } from "zod";
 import type { Limits, ValueType } from "../types.ts";
-import { asCount, type CountsJSON, isRecord, ZoomCounts } from "./counts.ts";
+import { ZoomCounts } from "./counts.ts";
 import { HyperLogLog } from "./hll.ts";
-import { compareVals, fromTagged, type TaggedValue, toTagged, type Val } from "./value.ts";
+import type { AttributeJSONSchema } from "./schema.ts";
+import { compareVals, fromKey, type Val } from "./value.ts";
 
-export interface AttributeJSON {
-  present: CountsJSON;
-  types: Partial<Record<ValueType, number>>;
-  integer: boolean;
-  min?: TaggedValue;
-  max?: TaggedValue;
-  values?: [TaggedValue, number][];
-  sketch?: string;
-  examples?: TaggedValue[];
-}
+export type AttributeJSON = z.infer<typeof AttributeJSONSchema>;
 
 const typeOrder: ValueType[] = ["boolean", "number", "bigint", "string", "json"];
-
-function parseTagged(tagged: unknown): Val {
-  if (typeof tagged === "string" || typeof tagged === "boolean") {
-    return fromTagged(tagged);
-  }
-  if (typeof tagged === "number" && Number.isFinite(tagged)) {
-    return fromTagged(tagged);
-  }
-  if (isRecord(tagged) && Object.keys(tagged).length === 1) {
-    if (typeof tagged.bigint === "string" && /^-?\d+$/.test(tagged.bigint)) {
-      return fromTagged({ bigint: tagged.bigint });
-    }
-    if (typeof tagged.json === "string") {
-      return fromTagged({ json: tagged.json });
-    }
-  }
-  throw new TypeError("Malformed tagged value");
-}
-
-function parseNumeric(tagged: unknown): Val {
-  const val = parseTagged(tagged);
-  if (!isNumeric(val)) {
-    throw new TypeError("The attribute min and max must be numbers");
-  }
-  return val;
-}
 
 function isNumeric(val: Val): boolean {
   return val.type === "number" || val.type === "bigint";
@@ -144,95 +111,60 @@ export class AttributeStats {
   }
 
   toJSON(): AttributeJSON {
-    const types: Partial<Record<ValueType, number>> = {};
+    const types: AttributeJSON["types"] = {};
     for (const type of typeOrder) {
       const n = this.types.get(type);
       if (n !== undefined) {
         types[type] = n;
       }
     }
-    const json: AttributeJSON = { present: this.present.toJSON(), types, integer: this.integer };
-    if (this.min !== undefined && this.max !== undefined) {
-      json.min = toTagged(this.min);
-      json.max = toTagged(this.max);
-    }
+    const base = {
+      present: this.present.toJSON(),
+      types,
+      ...(this.min !== undefined && this.max !== undefined
+        ? { range: { min: this.min.key, max: this.max.key, integer: this.integer } }
+        : {}),
+    };
     if (this.values !== null) {
-      json.values = [...this.values.values()]
-        .sort((a, b) => compareVals(a.val, b.val))
-        .map(({ val, count }) => [toTagged(val), count]);
-    } else {
-      json.sketch = this.hll().toBase64();
-      json.examples = this.sample.map(toTagged);
+      return {
+        ...base,
+        exact: true,
+        values: [...this.values.values()]
+          .sort((a, b) => compareVals(a.val, b.val))
+          .map(({ val, count }) => [val.key, count]),
+      };
     }
-    return json;
+    return {
+      ...base,
+      exact: false,
+      sketch: this.hll().toBase64(),
+      examples: this.sample.map((val) => val.key),
+    };
   }
 
-  static fromJSON(input: unknown, limits: Limits, zoomed: boolean): AttributeStats {
-    if (!isRecord(input)) {
-      throw new TypeError("An attribute must be an object");
-    }
-    const json = input;
+  static fromJSON(json: AttributeJSON, limits: Limits, zoomed: boolean): AttributeStats {
     const stats = new AttributeStats(limits, zoomed);
     stats.present.merge(ZoomCounts.fromJSON(json.present, zoomed));
-    if (!isRecord(json.types)) {
-      throw new TypeError("The attribute types must be an object");
-    }
-    for (const [type, n] of Object.entries(json.types)) {
-      if (!typeOrder.includes(type as ValueType)) {
-        throw new TypeError(`Unknown value type ${type}`);
+    for (const type of typeOrder) {
+      const n = json.types[type];
+      if (n !== undefined) {
+        stats.types.set(type, n);
       }
-      stats.types.set(type as ValueType, asCount(n, `count of type ${type}`));
     }
-    if (typeof json.integer !== "boolean") {
-      throw new TypeError("The attribute integer flag must be a boolean");
+    if (json.range !== undefined) {
+      stats.min = fromKey(json.range.min);
+      stats.max = fromKey(json.range.max);
+      stats.integer = json.range.integer;
     }
-    stats.integer = json.integer;
-    if ((json.min === undefined) !== (json.max === undefined)) {
-      throw new TypeError("The attribute needs both min and max or neither");
-    }
-    if (json.min !== undefined) {
-      stats.min = parseNumeric(json.min);
-      stats.max = parseNumeric(json.max);
-    }
-    if (json.values !== undefined) {
-      if (json.sketch !== undefined || json.examples !== undefined) {
-        throw new TypeError("An attribute has either values or a sketch, not both");
-      }
-      if (!Array.isArray(json.values) || json.values.length > limits.maxDistinct) {
-        throw new TypeError(
-          `The attribute values must be an array of at most ${limits.maxDistinct} entries`,
-        );
-      }
-      const values = new Map<string, { val: Val; count: number }>();
-      for (const entry of json.values as unknown[]) {
-        if (!Array.isArray(entry) || entry.length !== 2) {
-          throw new TypeError("An attribute value must be a [value, count] pair");
-        }
-        const val = parseTagged(entry[0]);
-        const count = asCount(entry[1], "value count");
-        if (count < 1 || values.has(val.key)) {
-          throw new TypeError(`The attribute value ${val.key} has a zero count or is duplicated`);
-        }
-        values.set(val.key, { val, count });
-      }
-      stats.values = values;
+    if (json.exact) {
+      stats.values = new Map(
+        json.values.map(([key, count]) => [key, { val: fromKey(key), count }]),
+      );
       return stats;
-    }
-    if (typeof json.sketch !== "string" || !Array.isArray(json.examples)) {
-      throw new TypeError("An attribute has either values or a sketch with examples");
-    }
-    if (json.examples.length > limits.maxExamples) {
-      throw new TypeError(`The attribute examples must be at most ${limits.maxExamples}`);
-    }
-    const sample = (json.examples as unknown[]).map(parseTagged);
-    for (let i = 1; i < sample.length; i++) {
-      if (compareVals(sample[i - 1], sample[i]) >= 0) {
-        throw new TypeError("The attribute examples must be sorted and distinct");
-      }
     }
     stats.values = null;
     stats.sketch = HyperLogLog.fromBase64(json.sketch);
-    stats.sample = sample;
+    stats.sample = json.examples.map(fromKey);
     return stats;
   }
 
