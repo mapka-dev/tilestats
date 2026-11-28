@@ -1,0 +1,13 @@
+{
+  "extends": "@chyzwar/tsconfig/lib.json",
+  "compilerOptions": {
+    "outDir": "${configDir}/dist",
+    "tsBuildInfoFile": "${configDir}/dist/.buildInfo.json",
+    "target": "ES2025",
+    "skipLibCheck": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/__tests__/**"]
+}

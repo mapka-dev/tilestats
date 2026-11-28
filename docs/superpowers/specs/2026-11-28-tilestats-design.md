@@ -119,27 +119,24 @@ The package ships it as `SPEC.md` and `schema/vectorstats-1.json`.
     "attributes": [{
       "attribute": "class",
       "present": { "4": 812, "10": 96000, "14": 1234000 },
+      "type": "string",
       "types": { "string": 1234000 },
-      "distinct": 23,
-      "exact": true,
-      "top": [["motorway", 50211], ["primary", 40000]]
+      "values": { "exact": true, "distinct": 23, "top": [["motorway", 50211], ["primary", 40000]] }
     }, {
       "attribute": "layer",
       "present": { "12": 30000, "14": 52000 },
+      "type": "number",
       "types": { "number": 52000 },
-      "distinct": 9,
-      "exact": true,
-      "top": [[0, 40000], [1, 9000]],
       "min": -2,
       "max": 5,
-      "integer": true
+      "integer": true,
+      "values": { "exact": true, "distinct": 9, "top": [[0, 40000], [1, 9000]] }
     }, {
       "attribute": "name",
       "present": { "8": 9000, "14": 640000 },
+      "type": "string",
       "types": { "string": 640000 },
-      "distinct": 182000,
-      "exact": false,
-      "examples": ["Aleja Jana Pawła II", "Aleje Jerozolimskie"]
+      "values": { "exact": false, "distinct": 182000, "examples": ["Aleja Jana Pawła II", "Aleje Jerozolimskie"] }
     }]
   }]
 }
@@ -155,8 +152,12 @@ Rules:
 - **Every other count is a total over the input**, summed over zooms for tiles: `geometry`, `types` and the counts in
   `top`. They are for ratios ("97 % LineString"), not absolute sizes.
 - **`geometry`**: features per type, Multi* folded into its single form. Types never seen are absent.
+- **`type`** is the attribute's kind and the discriminator of its shape: `string`, `number`, `boolean` or `json` when
+  every value has that kind (numbers and bigints are both `number`), else `mixed`. A `number` attribute always has
+  `min`, `max` and `integer`; a `mixed` attribute has them exactly when some of its values are numbers or bigints;
+  `string`, `boolean` and `json` attributes never have them.
 - **`types`**: values per type among `string`, `number`, `bigint`, `boolean`, `json`. `null` and missing values count
-  as absent, not as a type.
+  as absent, not as a type. It is present on every attribute: it is where a reader tells bigints from numbers.
 - **`bigint`** values are integers outside the safe range (beyond ±(2^53 − 1)) that arrive as exact 64-bit integers:
   MLT `INT_64`/`UINT_64` columns and integers inside `MAP` values, MVT `int`/`uint`/`sint` values read as 64 bits, and
   `bigint`s in a feature stream. The type follows the value, not the wire encoding: a 64-bit integer inside the safe
@@ -168,15 +169,16 @@ Rules:
   come out of `jsonb` as objects. Each is counted as its canonical JSON text, object keys sorted at every level, so
   equal values count as one whatever their key order. In `top` and `examples` it appears as that text, truncated like
   any string. Keys inside nested values get no stats in version 1.
-- **`distinct`**: the number of distinct values. **`exact`** is true when it is at most `maxDistinct` (1000); then
-  every value was counted exactly, and `top` holds the `maxTop` (100) most frequent with their counts, ordered by
-  count descending, then by value. Above `maxDistinct`, `distinct` is a HyperLogLog estimate, `exact` is false, `top`
-  is absent and `examples` holds the `maxExamples` (10) smallest values instead.
+- **`values`** describes the distinct values and is itself discriminated by **`exact`**. `distinct` is the number of
+  distinct values. When it is at most `maxDistinct` (1000), `exact` is true, every value was counted exactly, and
+  `top` holds the `maxTop` (100) most frequent with their counts, ordered by count descending, then by value. Above
+  `maxDistinct`, `exact` is false, `distinct` is a HyperLogLog estimate, and `examples` holds the `maxExamples` (10)
+  smallest values instead of `top`.
 - **Value order** where order matters (ties in `top`, `examples`): booleans, then numbers and bigints together
   numerically, then strings by code unit, then json by its canonical text by code unit. A string and a json value with
   the same text are distinct values. Strings are truncated to `maxStringLength` (256) before anything else sees them.
-- **`min`, `max`, `integer`**: present when the attribute has numbers or bigints, taken over both exactly (a bigint
-  bound is written with all its digits); `integer` is true when every number is an integer (bigints always are).
+- **`min`, `max`, `integer`**: taken over the numbers and bigints exactly (a bigint bound is written with all its
+  digits); `integer` is true when every number is an integer (bigints always are). When they appear is set by `type`.
 - **json text** holds bigints inside it with all their digits too, so a json value's canonical text is exact.
 - **Limits**: at most `maxAttributes` (1000) attributes per layer, the smallest names kept. Layers and attributes are
   sorted by name.
@@ -363,7 +365,7 @@ src/
   sources/   source  features  pmtiles  mbtiles      ← list() + read()
   decode/    decompress  protobuf  mvt  mlt  tile     ← tileDecoder()
   run/       sample  pool  worker
-  test/      helpers
+  <area>/__tests__/   tests; __tests__/helpers/ test helpers
 schema/  scripts/  vendor/  SPEC.md
 ```
 
@@ -387,7 +389,7 @@ inside `node_modules`.
 - Output with `threads: 1` equals output with several threads on every fixture.
 - Dispatch: each extension reaches its source, unknown extensions and non-iterables are rejected, a features-only
   call does not load the tile sources or decoders.
-- A benchmark script, not run in CI, over `basemap/osm/poland.pmtiles` and `poland-mlt.pmtiles`, reporting time per
+- `vitest bench` suites, not run in CI, over `basemap/osm/poland.pmtiles` and `poland-mlt.pmtiles`, reporting time per
   thread count against `tilestats.mjs`. The attribute names must match `tilestats.mjs` exactly.
 
 ## Left to the builder

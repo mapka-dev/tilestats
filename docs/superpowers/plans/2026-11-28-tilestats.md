@@ -19,9 +19,10 @@ fast-check, Ajv (2020-12), esbuild (vendoring `@maplibre/mlt`), `node:sqlite`, `
 ## Global Constraints
 
 - Node `>=26` in `engines`; `.node-version` `26.13.1`; CI on Node 26. ES2025.
-- Zero runtime dependencies. `@maplibre/mlt` `1.3.0` (exact) is a devDependency, bundled by esbuild into
-  `vendor/mlt.js` with its license kept; nothing imports `@maplibre/mlt` at runtime. `pbf` and `@mapbox/vector-tile`
-  are devDependencies (test encoder, benchmark) only.
+- Runtime dependencies: `zod` `^4.6.7` (schemas, types, validation, JSON Schema) and `murmurhash` `2.0.1` (the
+  HyperLogLog hash) only. `@maplibre/mlt` `1.3.0` (exact) is a devDependency, bundled by esbuild into `vendor/mlt.js`
+  with its license kept; nothing imports `@maplibre/mlt` at runtime. `pbf` and `@mapbox/vector-tile` are
+  devDependencies (test encoder, benchmark) only.
 - No global side effects: no `module.registerHooks`, no prototype patching, `"sideEffects": false`.
 - `src/index.ts`, `src/tilestats.ts` and `src/sources/features.ts` statically import only `stats/*` and `types.ts`.
   Tile sources, decoders, `run/*` and `vendor/mlt.js` are reached through dynamic `import()` only.
@@ -61,8 +62,8 @@ package.json, lerna.json, biome.json, tsconfig.json, vitest.config.ts, runner.co
 .yarnrc.yml, .node-version, .gitignore, LICENSE, README.md, SPEC.md, .github/workflows/{checks,publish}.yaml
 schema/vectorstats-1.json
 scripts/vendor-mlt.ts            esbuild bundle of @maplibre/mlt → vendor/mlt.js (+ vendor/mlt.d.ts)
-scripts/bench.ts                 timing per thread count vs basemap/osm/tilestats.mjs
-scripts/bench-mvt.ts             custom MVT reader vs @mapbox/vector-tile
+bench/archive.bench.ts           vitest bench: threads 1…N vs basemap/osm/tilestats.mjs
+bench/mvt.bench.ts               vitest bench: custom MVT reader vs @mapbox/vector-tile
 vendor/                          generated, gitignored, published
 src/
   index.ts                       public exports
@@ -90,11 +91,13 @@ src/
   run/sample.ts                  sampleRefs
   run/pool.ts                    collectArchive
   run/worker.ts                  worker entry
-  test/                          helpers, excluded from the build
+  __tests__/helpers/             test helpers, excluded from the build
     mvt-encode.ts, pmtiles-write.ts, mbtiles-write.ts, arbitraries.ts, schema.ts
+  <area>/__tests__/*.test.ts     tests
 ```
 
-Tests sit next to their source as `*.test.ts`.
+Tests live in a `__tests__` folder beside their source: `src/<area>/__tests__/<name>.test.ts`. Shared test helpers
+live in `src/__tests__/helpers/`. Both are excluded from the build.
 
 ---
 
@@ -103,7 +106,7 @@ Tests sit next to their source as `*.test.ts`.
 **Files:**
 - Create: the root files listed above (README and SPEC come in later tasks), `scripts/vendor-mlt.ts` as a stub
 - Create: `src/types.ts` (value-related types only for now), `src/stats/limits.ts`, `src/stats/value.ts`
-- Test: `src/stats/value.test.ts`
+- Test: `src/stats/__tests__/value.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -134,7 +137,8 @@ Tests sit next to their source as `*.test.ts`.
 
   `git init` in `Mapka/tilestats` on branch `master` (the spec and this plan are already there). Copy from
   `Mapka/sdk`, adapted: `.yarnrc.yml` (same keys, yarn 4.18), `.gitignore` (+ `vendor/`), `biome.json` extending
-  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `include: ["src/**/*.test.ts"]`, `runner.config.ts` with
+  `@chyzwar/biome-config/node.json`, `vitest.config.ts` with `test.include: ["src/**/__tests__/**/*.test.ts"]` and
+  `test.benchmark.include: ["bench/**/*.bench.ts"]`, `runner.config.ts` with
   `lint`, `check`, `build`, `build:watch` tasks, `lerna.json` (sdk's, with `changelogHeaderMessage: "## @mapka/tilestats"`
   and `packages: ["."]`), `.github/workflows/checks.yaml` and `publish.yaml` (sdk's, Node `26`, no `Styles` step),
   Apache-2.0 `LICENSE`, `.node-version` `26.13.1`.
@@ -144,14 +148,15 @@ Tests sit next to their source as `*.test.ts`.
   `mapka-dev/tilestats`, `exports`: `"."` → `{ "types": "./dist/index.d.ts", "default": "./dist/index.js" }` and
   `"./schema/vectorstats-1.json": "./schema/vectorstats-1.json"`, `bin: { "tilestats": "./dist/cli.js" }`,
   `files: ["dist", "vendor", "schema", "SPEC.md"]`, scripts `vendor: node scripts/vendor-mlt.ts`,
-  `build: node scripts/vendor-mlt.ts && tsc --build`, `test: node scripts/vendor-mlt.ts && vitest run`, `lint`, `check`.
+  `build: node scripts/vendor-mlt.ts && tsc --build`, `test: node scripts/vendor-mlt.ts && vitest run`,
+  `bench: node scripts/vendor-mlt.ts && vitest bench --run`, `lint`, `check`.
   No `dependencies`. devDependencies: sdk's (Biome, biome-config, runner, lerna-lite trio, `@typescript/native`, the
   `typescript` alias, conventional-changelog, husky, lint-staged) plus `@chyzwar/tsconfig`, `vitest`, `fast-check`,
   `ajv`, `esbuild`, `pbf`, `@mapbox/vector-tile`, `@maplibre/mlt@1.3.0`, `@types/node@^26`. lerna-lite strips
   `devDependencies` and `scripts` on publish, as in sdk.
 
   `tsconfig.json`: extends `@chyzwar/tsconfig/lib.json`; `outDir`/`tsBuildInfoFile` under `${configDir}/dist`,
-  `target` `ES2025`, `rewriteRelativeImportExtensions: true`, `exclude: ["src/**/*.test.ts", "src/test/**"]`.
+  `target` `ES2025`, `rewriteRelativeImportExtensions: true`, `exclude: ["src/**/__tests__/**"]`.
 
   `scripts/vendor-mlt.ts` exits 0 until Task 8 writes it.
 
@@ -190,7 +195,7 @@ Tests sit next to their source as `*.test.ts`.
   test("resolveLimits rejects maxTop above maxDistinct", () => expect(() => resolveLimits({ maxDistinct: 5, maxTop: 6 })).toThrow(RangeError));
   ```
 
-- [ ] **Step 3: Run** `yarn vitest run src/stats/value.test.ts` — expected: FAIL, modules not found.
+- [ ] **Step 3: Run** `yarn vitest run src/stats/__tests__/value.test.ts` — expected: FAIL, modules not found.
 
 - [ ] **Step 4: Implement `types.ts`, `limits.ts`, `value.ts`**
 
@@ -210,7 +215,7 @@ Tests sit next to their source as `*.test.ts`.
 
 **Files:**
 - Create: `src/stats/hll.ts`
-- Test: `src/stats/hll.test.ts`
+- Test: `src/stats/__tests__/hll.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -255,7 +260,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
   If a reference vector fails, the implementation is wrong: check it against SMHasher's `MurmurHash3_x86_32`, never
   change the expected value.
 
-- [ ] **Step 2: Run** `yarn vitest run src/stats/hll.test.ts` — expected: FAIL.
+- [ ] **Step 2: Run** `yarn vitest run src/stats/__tests__/hll.test.ts` — expected: FAIL.
 - [ ] **Step 3: Implement `hll.ts`** as specified above (`Math.imul` for the 32-bit multiplies).
 - [ ] **Step 4: Run the tests** — expected: PASS.
 - [ ] **Step 5: Commit** `feat(stats): HyperLogLog with a fixed hash`.
@@ -266,7 +271,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/stats/counts.ts`, `src/stats/attribute.ts`
-- Test: `src/stats/attribute.test.ts`
+- Test: `src/stats/__tests__/attribute.test.ts`
 
 **Interfaces:**
 - Consumes: `Val`, `compareVals`, `toTagged`, `fromTagged` (Task 1); `HyperLogLog` (Task 2); `Limits`.
@@ -362,7 +367,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/stats/geometry.ts`, `src/stats/layer.ts`, `src/stats/stats.ts`
-- Test: `src/stats/stats.test.ts`
+- Test: `src/stats/__tests__/stats.test.ts`
 
 **Interfaces:**
 - Consumes: Task 1–3.
@@ -430,9 +435,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 5: The vectorstats output, schema and spec
 
 **Files:**
-- Create: `src/stats/output.ts`, `schema/vectorstats-1.json`, `SPEC.md`, `src/test/schema.ts`
+- Create: `src/stats/output.ts`, `schema/vectorstats-1.json`, `SPEC.md`, `src/__tests__/helpers/schema.ts`
 - Modify: `src/types.ts`, `src/stats/stats.ts` (add `vectorstats()`)
-- Test: `src/stats/output.test.ts`
+- Test: `src/stats/__tests__/output.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -489,7 +494,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
   test("the schema rejects examples on an exact attribute", () => { /* hand-written object → false */ });
   ```
 
-  `src/test/schema.ts` exports `validateVectorStats` (Ajv 2020 over `schema/vectorstats-1.json`), validating
+  `src/__tests__/helpers/schema.ts` exports `validateVectorStats` (Ajv 2020 over `schema/vectorstats-1.json`), validating
   `JSON.parse(JSON.stringify(x))`.
 
 - [ ] **Step 2: Run** — expected: FAIL.
@@ -499,12 +504,97 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 ---
 
+### Task 2b: The HyperLogLog hash from `murmurhash`
+
+Runs after Task 5. Replaces the hand-written MurmurHash3 with the npm package; the output is identical, so format
+version 1 is unchanged.
+
+**Files:**
+- Modify: `package.json` (`dependencies: { "murmurhash": "2.0.1" }`), `src/stats/hll.ts`
+- Test: `src/stats/__tests__/hll.test.ts`
+
+**Interfaces:**
+- `murmur3` is no longer exported from `hll.ts`. `HyperLogLog.add(key)` UTF-8 encodes the key into the reused buffer
+  and hashes `buffer.subarray(0, written)` with `murmurhash.v3(bytes, 0)` and `murmurhash.v3(bytes, 0x9747b28c)`.
+  Everything after the two hashes (index, rank, estimate, base64) is unchanged.
+
+- [ ] **Step 1: Change the reference-vector test** to call `murmurhash.v3` on UTF-8 bytes with the same four
+  expected values, and add a golden test: the `toBase64()` of a sketch fed `s0` … `s999` equals the value the current
+  (pre-change) implementation produces — record it from the current code before changing anything.
+- [ ] **Step 2: Run** `yarn vitest run src/stats/__tests__/hll.test.ts` — expected: PASS on the old code (the golden
+  value comes from it).
+- [ ] **Step 3: Swap the hash in `hll.ts`** and delete the local `murmur3`.
+- [ ] **Step 4: Run** `yarn test` — expected: PASS, golden value unchanged.
+- [ ] **Step 5: Commit** `refactor(stats): HyperLogLog hash from murmurhash`.
+
+---
+
+### Task 5b: Zod as the single source, key-string state values
+
+Runs after Task 2b. Zod schemas become the source of the state and output types, of `Stats.fromJSON` validation and
+of `schema/vectorstats-1.json`. Stored values become their `Val.key` strings.
+
+**Files:**
+- Create: `src/stats/schema.ts`, `scripts/schema.ts`
+- Modify: `package.json` (`dependencies` add `"zod": "^4.6.7"`; devDependencies drop `ajv`; script
+  `schema: node scripts/schema.ts`), `src/types.ts`, `src/stats/{value,counts,attribute,layer,stats,output}.ts`,
+  `schema/vectorstats-1.json` (now generated), `SPEC.md` (state section, if it describes tagged values)
+- Delete: `src/__tests__/helpers/schema.ts` (Ajv)
+- Test: `src/stats/__tests__/*.test.ts` as affected, plus `src/stats/__tests__/schema.test.ts`
+
+**Interfaces:**
+- `src/stats/schema.ts` exports zod schemas `VectorStatsSchema` (and its layer/attribute parts) and `StatsJSONSchema`.
+  `src/types.ts` and the stats modules take `VectorStats`, `VectorStatsLayer`, `VectorStatsAttribute`, `Counts`,
+  `StatsJSON`, `LayerJSON`, `AttributeJSON`, `CountsJSON` from `z.infer` of these schemas (types only; the names stay).
+- State values: `AttributeJSON.values` is `[string, number][]` and `examples` is `string[]`, each string a `Val.key`;
+  `min`/`max` are keys too. `TaggedValue`, `toTagged`, `fromTagged` are replaced by `fromKey(key: string): Val`
+  (rejects malformed keys; `i` keys must be outside the safe range, `n` keys must be finite, `j` keys must start with
+  `{` or `[`).
+- `Stats.fromJSON(json: unknown)` is `StatsJSONSchema.parse` (throwing a `ZodError`, which is an `Error`) followed by
+  construction; the cross-field rules (values ≤ `maxDistinct`, examples ≤ `maxExamples` sorted by `compareVals` and
+  unique, ≤ `maxAttributes` per layer, count shape matching `zoomed`, exactly one of `values` / `sketch`+`examples`)
+  live in the schema's `superRefine`, not in the classes. The `fromJSON` methods on `ZoomCounts`, `AttributeStats` and
+  `LayerStats` only construct from already-validated data.
+- Output: `RawInteger` stays `{ readonly rawJSON: string }`; in the schema it is a `z.custom` checked with
+  `JSON.isRawJSON`, and the generated JSON Schema represents it as `{ "type": "integer" }` (override in
+  `z.toJSONSchema`). Validation of output in tests uses `VectorStatsSchema.parse` on the object itself, not a JSON
+  round trip.
+- Attribute shape (output, and changed from Task 5): `{ attribute, present, type, types, values }` plus a numeric
+  range. Zod: one base object, variants built with `.extend`, two discriminated unions:
+  - `values`: `z.discriminatedUnion("exact", [{ exact: true, distinct, top }, { exact: false, distinct, examples }])`.
+  - attribute: `z.discriminatedUnion("type", …)` over `"string" | "boolean" | "json"` (no range), `"number"` (`min`,
+    `max`, `integer` required) and `"mixed"` (range optional, required exactly when `types` has `number` or
+    `bigint`, enforced with a refinement). `type` is the single kind when all values share one (number and bigint
+    both count as `number`), else `mixed`.
+  The state's attribute (`AttributeJSON`) is also a discriminated union on `exact` (`values` vs `sketch` +
+  `examples`), base + `.extend`, and keeps its range as an optional nested `range: { min, max, integer }` present
+  exactly when it has numerics. TypeScript narrows on `type` and `exact`; no casts.
+- `scripts/schema.ts` writes `z.toJSONSchema(VectorStatsSchema, { target: "draft-2020-12" })` plus `$id`
+  (`https://mapka.dev/schema/vectorstats-1.json`) and `title` to `schema/vectorstats-1.json`, formatted with two-space
+  indentation.
+
+- [ ] **Step 1: Write the failing tests**: `schema.test.ts` — the committed `schema/vectorstats-1.json` equals what
+  `scripts/schema.ts` would generate (import the generator function, do not shell out); the schema rejects `examples`
+  on an exact attribute and unknown keys; every existing `fromJSON` rejection case in `stats.test.ts` still throws
+  (now from zod), and each row asserts the error mentions the offending path. In `value.test.ts`, the tagged
+  round-trip test becomes a key round-trip test (`fromKey(normalize(raw).key)` equals `normalize(raw)` for the same
+  inputs) plus `fromKey` rejections (`"x1"`, `"i5"`, `"nNaN"`, `"jabc"`). State JSON in `stats.test.ts` contains
+  `"i9223372036854775807"` instead of the tagged object.
+- [ ] **Step 2: Run** `yarn test` — expected: the new and changed tests FAIL.
+- [ ] **Step 3: Implement** `schema.ts`, `scripts/schema.ts`, the key-string state and the move of validation into the
+  schema; remove what the schema replaces. Run `yarn schema` to regenerate `schema/vectorstats-1.json`.
+- [ ] **Step 4: Run** `yarn test`, `yarn lint`, `yarn tsc --build` — expected: PASS, no Ajv left
+  (`grep -r ajv src package.json` prints nothing).
+- [ ] **Step 5: Commit** `refactor(stats): zod schemas as the single source, key-string state`.
+
+---
+
 ### Task 6: Feature streams, dispatch and the public entry point
 
 **Files:**
-- Create: `src/sources/features.ts`, `src/tilestats.ts`, `src/index.ts`, `src/test/arbitraries.ts`
+- Create: `src/sources/features.ts`, `src/tilestats.ts`, `src/index.ts`, `src/__tests__/helpers/arbitraries.ts`
 - Modify: `src/types.ts` (`Feature`, `Input`, `Options`, `Sample`)
-- Test: `src/sources/features.test.ts`, `src/tilestats.test.ts`, `src/stats/merge.property.test.ts`
+- Test: `src/sources/__tests__/features.test.ts`, `src/__tests__/tilestats.test.ts`, `src/stats/__tests__/merge.property.test.ts`
 
 **Interfaces:**
 - Produces (`types.ts`):
@@ -583,8 +673,8 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/decode/decompress.ts`, `src/decode/protobuf.ts`, `src/decode/mvt.ts`, `src/decode/tile.ts`,
-  `src/test/mvt-encode.ts`
-- Test: `src/decode/decompress.test.ts`, `src/decode/mvt.test.ts`
+  `src/__tests__/helpers/mvt-encode.ts`
+- Test: `src/decode/__tests__/decompress.test.ts`, `src/decode/__tests__/mvt.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -656,7 +746,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 **Files:**
 - Create: `scripts/vendor-mlt.ts` (replacing the stub), `src/decode/mlt.ts`
 - Modify: `src/decode/tile.ts` (`"mlt"` branch)
-- Test: `src/decode/mlt.test.ts`
+- Test: `src/decode/__tests__/mlt.test.ts`
 
 **Interfaces:**
 - Consumes: `addMvtTile`, `encodeMvt` (Task 7).
@@ -703,9 +793,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/sources/source.ts`, `src/sources/pmtiles.ts`, `src/run/sample.ts`, `src/run/pool.ts` (inline path
-  only), `src/test/pmtiles-write.ts`
+  only), `src/__tests__/helpers/pmtiles-write.ts`
 - Modify: `src/tilestats.ts` (wire `.pmtiles`)
-- Test: `src/sources/pmtiles.test.ts`, `src/run/sample.test.ts`
+- Test: `src/sources/__tests__/pmtiles.test.ts`, `src/run/__tests__/sample.test.ts`
 
 **Interfaces:**
 - Produces (`sources/source.ts`):
@@ -789,7 +879,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 **Files:**
 - Create: `src/run/worker.ts`
 - Modify: `src/run/pool.ts`
-- Test: `src/run/pool.test.ts`
+- Test: `src/run/__tests__/pool.test.ts`
 
 **Interfaces:**
 - Consumes: `openSource`, `TileRef` (Task 9), `tileDecoder` (Task 7), `Stats.merge`, `Stats.fromJSON` (Task 4).
@@ -829,9 +919,9 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 11: MBTiles source
 
 **Files:**
-- Create: `src/sources/mbtiles.ts`, `src/test/mbtiles-write.ts`
+- Create: `src/sources/mbtiles.ts`, `src/__tests__/helpers/mbtiles-write.ts`
 - Modify: `src/sources/source.ts` (`"mbtiles"` in `openSource`), `src/tilestats.ts` (wire `.mbtiles`)
-- Test: `src/sources/mbtiles.test.ts`
+- Test: `src/sources/__tests__/mbtiles.test.ts`
 
 **Interfaces:**
 - Consumes: `TileSource`, `TileRef`, `collectArchive`, `isGzip`, `decompress`.
@@ -866,7 +956,7 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 
 **Files:**
 - Create: `src/cli.ts`
-- Test: `src/cli.test.ts`
+- Test: `src/__tests__/cli.test.ts`
 
 **Interfaces:**
 - Consumes: `tilestats`, `openSource` (for `metadata()`).
@@ -898,24 +988,33 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 ### Task 13: README, benchmarks and the MVT reader check
 
 **Files:**
-- Create: `README.md`, `scripts/bench.ts`, `scripts/bench-mvt.ts`
+- Create: `README.md`, `bench/archive.bench.ts`, `bench/mvt.bench.ts`
 
 **Interfaces:**
-- `bench.ts <archive>...`: for each archive and `threads` in `[1, 4, 8, 16, availableParallelism()]`, wall time of
-  `tilestats(path, { threads })`; plus the wall time of `node ../basemap/osm/tilestats.mjs <archive>` when that
-  script exists; prints a table; checks that the attribute names per layer equal those of the old script's output.
-- `bench-mvt.ts <mvt-archive>`: decodes the same 5,000 tiles (decompressed up front) with `addMvtTile` and with
-  `@mapbox/vector-tile` plus the old script's property loop; prints tiles per second for each.
+- Both files use `bench` and `describe` from `vitest` and run with `yarn bench`. Archives come from the environment:
+  `TILESTATS_BENCH_MVT` (an MVT archive) and `TILESTATS_BENCH_ARCHIVES` (comma-separated). A file whose variable is
+  unset skips its suite with `describe.skip`, so `yarn bench` without data is a no-op, not a failure.
+- `archive.bench.ts`: per archive, one `bench` per `threads` in `[1, 4, 8, 16, availableParallelism()]` running
+  `tilestats(path, { threads })`, plus one running `node ../basemap/osm/tilestats.mjs <archive>` (via `execFile`)
+  when that script exists. Options `{ iterations: 1, warmupIterations: 0, time: 0 }`: one run per case is enough at
+  these durations. A `beforeAll` checks that the attribute names per layer equal those of the old script's output
+  and throws if they differ.
+- `mvt.bench.ts`: in `beforeAll`, read and decompress the first 5,000 tiles of `TILESTATS_BENCH_MVT` through
+  `openSource`; then two benches over that set: `addMvtTile` into a fresh `Stats`, and `@mapbox/vector-tile` plus the
+  old script's property loop (`Object.entries(feature.properties)` per feature into the same `Stats` sink).
 
 - [ ] **Step 1: Write `README.md`**: install, the two usage forms, widening (`Stats.merge`/`fromJSON`), options, CLI,
-  what `count` means for archives versus features, reading bigints exactly, a link to `SPEC.md`, Node ≥ 26.
-- [ ] **Step 2: Run** `node scripts/bench-mvt.ts ../basemap/osm/poland.pmtiles` (use whichever Poland archive is MVT;
-  check with `pmtiles show`). Expected: `addMvtTile` faster. **If it is not faster, stop and report** to the user: the
-  spec makes the custom reader conditional on this.
-- [ ] **Step 3: Run** `node scripts/bench.ts ../basemap/osm/poland.pmtiles ../basemap/osm/poland-mlt.pmtiles`.
-  Expected: attribute names match; record the table in the PR description. If any thread count is slower than the
-  old script's 18 s on 16 threads, report it with the numbers instead of tuning blindly.
-- [ ] **Step 4: Commit** `docs: README and benchmarks`.
+  what `count` means for archives versus features, reading bigints exactly, a link to `SPEC.md`, Node ≥ 26, and how
+  to run the benchmarks.
+- [ ] **Step 2: Write both bench files.** Run `yarn bench` with no variables set — expected: both suites skipped,
+  exit 0.
+- [ ] **Step 3: Run** `TILESTATS_BENCH_MVT=../basemap/osm/poland.pmtiles yarn bench bench/mvt.bench.ts` (use
+  whichever Poland archive is MVT; check with `pmtiles show`). Expected: `addMvtTile` faster in the summary. **If it
+  is not faster, stop and report** to the user: the spec makes the custom reader conditional on this.
+- [ ] **Step 4: Run** `TILESTATS_BENCH_ARCHIVES=../basemap/osm/poland.pmtiles,../basemap/osm/poland-mlt.pmtiles yarn bench bench/archive.bench.ts`.
+  Expected: the attribute check passes; record the summary table in the PR description. If any thread count is
+  slower than the old script's 18 s on 16 threads, report it with the numbers instead of tuning blindly.
+- [ ] **Step 5: Commit** `docs: README and benchmarks`.
 
 ---
 

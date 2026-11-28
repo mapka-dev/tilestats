@@ -1,0 +1,78 @@
+{
+  "name": "@mapka/tilestats",
+  "version": "0.0.0",
+  "description": "Per-layer statistics (vectorstats) from vector tile archives and feature streams",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "chyzwar",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mapka-dev/tilestats.git"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schema/vectorstats-1.json": "./schema/vectorstats-1.json"
+  },
+  "bin": "dist/cli.js",
+  "files": [
+    "dist",
+    "!dist/.buildInfo.json",
+    "vendor",
+    "schema",
+    "SPEC.md"
+  ],
+  "scripts": {
+    "vendor": "node scripts/vendor-mlt.ts",
+    "build": "node scripts/vendor-mlt.ts && tsc --build",
+    "test": "node scripts/vendor-mlt.ts && vitest run --passWithNoTests",
+    "bench": "node scripts/vendor-mlt.ts && vitest bench --run",
+    "lint": "runner lint",
+    "lint:fix": "runner lint:fix",
+    "prepare": "husky || true",
+    "schema": "node scripts/schema.ts"
+  },
+  "dependencies": {
+    "@commander-js/extra-typings": "^15.1.0",
+    "@mapbox/vector-tile": "^3.0.0",
+    "commander": "^15.1.0",
+    "distillate": "0.19.3",
+    "pbf": "^5.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@chyzwar/eslint-config": "^0.8.2",
+    "@chyzwar/runner": "^0.14.2",
+    "@chyzwar/tsconfig": "^0.4.0",
+    "@lerna-lite/cli": "^5.8.0",
+    "@lerna-lite/list": "^5.8.0",
+    "@lerna-lite/publish": "^5.8.0",
+    "@lerna-lite/version": "^5.8.0",
+    "@maplibre/mlt": "1.3.0",
+    "@types/node": "^26",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "ajv": "^8.20.0",
+    "conventional-changelog-conventionalcommits": "^10.4.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.15.0",
+    "fast-check": "^4.11.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "^8.3.7",
+    "vitest": "^5.1.0"
+  },
+  "lint-staged": {
+    "*.{js,ts}": "eslint --fix"
+  },
+  "packageManager": "yarn@4.18.0"
+}
