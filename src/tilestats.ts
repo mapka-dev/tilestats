@@ -15,7 +15,7 @@ function isIterable(input: unknown): input is Iterable<Feature> | AsyncIterable<
   );
 }
 
-function archiveKind(path: string): "pmtiles" | "mbtiles" {
+export function archiveKind(path: string): "pmtiles" | "mbtiles" {
   const lower = path.toLowerCase();
   if (lower.endsWith(".pmtiles")) {
     return "pmtiles";
