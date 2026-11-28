@@ -1,11 +1,14 @@
 {
   "npmClient": "yarn",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "changelogPreset": "conventional-changelog-conventionalcommits",
   "command": {
     "publish": {
       "cleanupTempFiles": true,
-      "stripPackageKeys": ["devDependencies", "scripts"]
+      "stripPackageKeys": [
+        "devDependencies",
+        "scripts"
+      ]
     },
     "version": {
       "conventionalCommits": true,
@@ -14,9 +17,14 @@
       "changelogIncludeCommitsClientLogin": " - by @%l",
       "changelogHeaderMessage": "## @mapka/tilestats",
       "allowBranch": "master",
-      "ignoreChanges": ["**/*.md", "yarn.lock"]
+      "ignoreChanges": [
+        "**/*.md",
+        "yarn.lock"
+      ]
     }
   },
   "$schema": "node_modules/@lerna-lite/cli/schemas/lerna-schema.json",
-  "packages": ["."]
+  "packages": [
+    "."
+  ]
 }
