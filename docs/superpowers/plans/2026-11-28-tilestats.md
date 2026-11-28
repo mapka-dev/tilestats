@@ -19,9 +19,10 @@ fast-check, Ajv (2020-12), esbuild (vendoring `@maplibre/mlt`), `node:sqlite`, `
 ## Global Constraints
 
 - Node `>=26` in `engines`; `.node-version` `26.13.1`; CI on Node 26. ES2025.
-- Zero runtime dependencies. `@maplibre/mlt` `1.3.0` (exact) is a devDependency, bundled by esbuild into
-  `vendor/mlt.js` with its license kept; nothing imports `@maplibre/mlt` at runtime. `pbf` and `@mapbox/vector-tile`
-  are devDependencies (test encoder, benchmark) only.
+- Runtime dependencies: `zod` `^4.6.7` (schemas, types, validation, JSON Schema) and `murmurhash` `2.0.1` (the
+  HyperLogLog hash) only. `@maplibre/mlt` `1.3.0` (exact) is a devDependency, bundled by esbuild into `vendor/mlt.js`
+  with its license kept; nothing imports `@maplibre/mlt` at runtime. `pbf` and `@mapbox/vector-tile` are
+  devDependencies (test encoder, benchmark) only.
 - No global side effects: no `module.registerHooks`, no prototype patching, `"sideEffects": false`.
 - `src/index.ts`, `src/tilestats.ts` and `src/sources/features.ts` statically import only `stats/*` and `types.ts`.
   Tile sources, decoders, `run/*` and `vendor/mlt.js` are reached through dynamic `import()` only.
@@ -500,6 +501,81 @@ counting `m·ln(m/zeros)` when the raw estimate is `≤ 2.5·m` and some registe
 - [ ] **Step 3: Implement `output.ts`, wire `vectorstats()`, write `SPEC.md` and the schema.**
 - [ ] **Step 4: Run** — expected: PASS.
 - [ ] **Step 5: Commit** `feat: vectorstats format, schema and spec`.
+
+---
+
+### Task 2b: The HyperLogLog hash from `murmurhash`
+
+Runs after Task 5. Replaces the hand-written MurmurHash3 with the npm package; the output is identical, so format
+version 1 is unchanged.
+
+**Files:**
+- Modify: `package.json` (`dependencies: { "murmurhash": "2.0.1" }`), `src/stats/hll.ts`
+- Test: `src/stats/__tests__/hll.test.ts`
+
+**Interfaces:**
+- `murmur3` is no longer exported from `hll.ts`. `HyperLogLog.add(key)` UTF-8 encodes the key into the reused buffer
+  and hashes `buffer.subarray(0, written)` with `murmurhash.v3(bytes, 0)` and `murmurhash.v3(bytes, 0x9747b28c)`.
+  Everything after the two hashes (index, rank, estimate, base64) is unchanged.
+
+- [ ] **Step 1: Change the reference-vector test** to call `murmurhash.v3` on UTF-8 bytes with the same four
+  expected values, and add a golden test: the `toBase64()` of a sketch fed `s0` … `s999` equals the value the current
+  (pre-change) implementation produces — record it from the current code before changing anything.
+- [ ] **Step 2: Run** `yarn vitest run src/stats/__tests__/hll.test.ts` — expected: PASS on the old code (the golden
+  value comes from it).
+- [ ] **Step 3: Swap the hash in `hll.ts`** and delete the local `murmur3`.
+- [ ] **Step 4: Run** `yarn test` — expected: PASS, golden value unchanged.
+- [ ] **Step 5: Commit** `refactor(stats): HyperLogLog hash from murmurhash`.
+
+---
+
+### Task 5b: Zod as the single source, key-string state values
+
+Runs after Task 2b. Zod schemas become the source of the state and output types, of `Stats.fromJSON` validation and
+of `schema/vectorstats-1.json`. Stored values become their `Val.key` strings.
+
+**Files:**
+- Create: `src/stats/schema.ts`, `scripts/schema.ts`
+- Modify: `package.json` (`dependencies` add `"zod": "^4.6.7"`; devDependencies drop `ajv`; script
+  `schema: node scripts/schema.ts`), `src/types.ts`, `src/stats/{value,counts,attribute,layer,stats,output}.ts`,
+  `schema/vectorstats-1.json` (now generated), `SPEC.md` (state section, if it describes tagged values)
+- Delete: `src/__tests__/helpers/schema.ts` (Ajv)
+- Test: `src/stats/__tests__/*.test.ts` as affected, plus `src/stats/__tests__/schema.test.ts`
+
+**Interfaces:**
+- `src/stats/schema.ts` exports zod schemas `VectorStatsSchema` (and its layer/attribute parts) and `StatsJSONSchema`.
+  `src/types.ts` and the stats modules take `VectorStats`, `VectorStatsLayer`, `VectorStatsAttribute`, `Counts`,
+  `StatsJSON`, `LayerJSON`, `AttributeJSON`, `CountsJSON` from `z.infer` of these schemas (types only; the names stay).
+- State values: `AttributeJSON.values` is `[string, number][]` and `examples` is `string[]`, each string a `Val.key`;
+  `min`/`max` are keys too. `TaggedValue`, `toTagged`, `fromTagged` are replaced by `fromKey(key: string): Val`
+  (rejects malformed keys; `i` keys must be outside the safe range, `n` keys must be finite, `j` keys must start with
+  `{` or `[`).
+- `Stats.fromJSON(json: unknown)` is `StatsJSONSchema.parse` (throwing a `ZodError`, which is an `Error`) followed by
+  construction; the cross-field rules (values ≤ `maxDistinct`, examples ≤ `maxExamples` sorted by `compareVals` and
+  unique, ≤ `maxAttributes` per layer, count shape matching `zoomed`, exactly one of `values` / `sketch`+`examples`)
+  live in the schema's `superRefine`, not in the classes. The `fromJSON` methods on `ZoomCounts`, `AttributeStats` and
+  `LayerStats` only construct from already-validated data.
+- Output: `RawInteger` stays `{ readonly rawJSON: string }`; in the schema it is a `z.custom` checked with
+  `JSON.isRawJSON`, and the generated JSON Schema represents it as `{ "type": "integer" }` (override in
+  `z.toJSONSchema`). Validation of output in tests uses `VectorStatsSchema.parse` on the object itself, not a JSON
+  round trip.
+- `scripts/schema.ts` writes `z.toJSONSchema(VectorStatsSchema, { target: "draft-2020-12" })` plus `$id`
+  (`https://mapka.dev/schema/vectorstats-1.json`) and `title` to `schema/vectorstats-1.json`, formatted with two-space
+  indentation.
+
+- [ ] **Step 1: Write the failing tests**: `schema.test.ts` — the committed `schema/vectorstats-1.json` equals what
+  `scripts/schema.ts` would generate (import the generator function, do not shell out); the schema rejects `examples`
+  on an exact attribute and unknown keys; every existing `fromJSON` rejection case in `stats.test.ts` still throws
+  (now from zod), and each row asserts the error mentions the offending path. In `value.test.ts`, the tagged
+  round-trip test becomes a key round-trip test (`fromKey(normalize(raw).key)` equals `normalize(raw)` for the same
+  inputs) plus `fromKey` rejections (`"x1"`, `"i5"`, `"nNaN"`, `"jabc"`). State JSON in `stats.test.ts` contains
+  `"i9223372036854775807"` instead of the tagged object.
+- [ ] **Step 2: Run** `yarn test` — expected: the new and changed tests FAIL.
+- [ ] **Step 3: Implement** `schema.ts`, `scripts/schema.ts`, the key-string state and the move of validation into the
+  schema; remove what the schema replaces. Run `yarn schema` to regenerate `schema/vectorstats-1.json`.
+- [ ] **Step 4: Run** `yarn test`, `yarn lint`, `yarn tsc --build` — expected: PASS, no Ajv left
+  (`grep -r ajv src package.json` prints nothing).
+- [ ] **Step 5: Commit** `refactor(stats): zod schemas as the single source, key-string state`.
 
 ---
 
