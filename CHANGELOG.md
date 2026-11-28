@@ -4,6 +4,26 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.2.0](https://github.com/mapka-dev/tilestats/compare/v0.1.1...v0.2.0) (2026-11-28)
+
+### Features
+
+* write bigints as their nearest double ([44ecf78](https://github.com/mapka-dev/tilestats/commit/44ecf783840bfb13c0322b0edbcbe2c39f4bfe03)) - by @chyzwar
+
+### Bug Fixes
+
+* **cli:** read package.json through import.meta.dirname ([067ff80](https://github.com/mapka-dev/tilestats/commit/067ff80cf3208f454cf93625e57ea682b09ed8a9)) - by @chyzwar
+
+## [0.2.0](https://github.com/mapka-dev/tilestats/compare/v0.1.1...v0.2.0) (2026-11-28)
+
+### Features
+
+* write bigints as their nearest double ([44ecf78](https://github.com/mapka-dev/tilestats/commit/44ecf783840bfb13c0322b0edbcbe2c39f4bfe03)) - by @chyzwar
+
+### Bug Fixes
+
+* **cli:** read package.json through import.meta.dirname ([067ff80](https://github.com/mapka-dev/tilestats/commit/067ff80cf3208f454cf93625e57ea682b09ed8a9)) - by @chyzwar
+
 ## [0.1.1](https://github.com/mapka-dev/tilestats/compare/v0.1.0...v0.1.1) (2026-11-28)
 
 **Note:** Version bump only for package @mapka/tilestats
