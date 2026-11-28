@@ -2,6 +2,9 @@ import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 import { decodeTile } from "../../vendor/mlt.js";
 
+/** The most a tile or directory may take decompressed: real ones are far smaller, a decompression bomb is not. */
+export const maxDecompressedBytes = 64 * 1024 * 1024;
+
 export type GeometryType = "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon";
 
 /** A feature decoded from a tile. Its property values are untyped until the stats normalize them. */

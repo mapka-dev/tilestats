@@ -7,6 +7,8 @@ JSON Schema at `@mapka/tilestats/schema/vectorstats-1.json`.
 
 - Reads `.pmtiles` and `.mbtiles` archives with MVT or MLT tiles, and any iterable of features.
 - Streams: one tile at a time on one thread, in memory bounded by the limits, not by the size of the archive.
+- Reads untrusted archives: a tile or directory that decompresses past 64 MB, or an entry pointing past the end of
+  the file, fails the run instead of allocating it.
 - 64-bit integers from MLT tiles and feature streams are counted exactly; values outside the safe range are written as
   the nearest double, and `types.bigint` says how many there were.
 

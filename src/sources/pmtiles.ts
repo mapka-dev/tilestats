@@ -1,6 +1,6 @@
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
-import { type Decoder, decodeMlt, decodeMvt, type Tile, type ZoomWeight } from "./formats.ts";
+import { type Decoder, decodeMlt, decodeMvt, maxDecompressedBytes, type Tile, type ZoomWeight } from "./formats.ts";
 
 // PMTiles v3: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
 
@@ -98,13 +98,14 @@ function decoderOf(type: number): Decoder {
 
 /** Decompresses by the type the header names; uncompressed bytes pass through. */
 function decompress(bytes: Uint8Array, type: number): Uint8Array {
+  const options = { maxOutputLength: maxDecompressedBytes };
   switch (type) {
     case compression.gzip:
-      return gunzipSync(bytes);
+      return gunzipSync(bytes, options);
     case compression.brotli:
-      return brotliDecompressSync(bytes);
+      return brotliDecompressSync(bytes, options);
     case compression.zstd:
-      return zstdDecompressSync(bytes);
+      return zstdDecompressSync(bytes, options);
     default:
       return bytes;
   }
@@ -135,7 +136,11 @@ function zoomWeights({ tileId, runLength }: Entry): ZoomWeight[] {
 export function* readPmtiles(path: string): Generator<Tile> {
   using stack = new DisposableStack();
   const fd = stack.adopt(openSync(path, "r"), closeSync);
+  const { size } = fstatSync(fd);
   const read = (offset: number, length: number): Uint8Array => {
+    if (offset + length > size) {
+      throw new Error(`${length} bytes at offset ${offset} run past the end of the ${size}-byte archive`);
+    }
     const bytes = new Uint8Array(length);
     readSync(fd, bytes, 0, length, offset);
     return bytes;
