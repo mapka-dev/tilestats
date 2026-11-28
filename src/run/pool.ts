@@ -122,7 +122,15 @@ function collectInWorkers(
       }
     };
 
-    for (let i = 0; i < count; i++) {
+    try {
+      for (let i = 0; i < count; i++) {
+        spawn();
+      }
+    } catch (error) {
+      fail(error);
+    }
+
+    function spawn(): void {
       const worker = new Worker(workerUrl, { workerData });
       const ended = { value: false };
       let finished = false;
@@ -154,6 +162,7 @@ function collectInWorkers(
         }
       });
       worker.once("error", fail);
+      worker.once("messageerror", fail);
       worker.once("exit", (code) => {
         if (!finished) {
           fail(new Error(`${path}: worker exited with code ${code} before finishing`));
@@ -173,6 +182,7 @@ export async function collectArchive(
   const source = await openSource(kind, path);
   try {
     const listed = await source.list();
+    signal?.throwIfAborted();
     const refs = options.sample === false ? listed : sampleRefs(listed, options.sample);
     const chunks = chunksOf(refs, options.chunkBytes ?? CHUNK_BYTES);
     const count = Math.min(options.threads, chunks.length);
