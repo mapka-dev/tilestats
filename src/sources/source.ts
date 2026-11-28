@@ -23,6 +23,6 @@ export async function openSource(kind: SourceKind, path: string): Promise<TileSo
     case "pmtiles":
       return (await import("./pmtiles.ts")).open(path);
     case "mbtiles":
-      throw new Error(`${path}: reading mbtiles archives is not implemented yet`);
+      return (await import("./mbtiles.ts")).open(path);
   }
 }

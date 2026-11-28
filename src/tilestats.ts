@@ -43,17 +43,14 @@ export async function tilestats(input: Input, options: Options = {}): Promise<St
       throw new TypeError(`Unsupported input "${input.href}": ${expected}`);
     }
     const kind = archiveKind(path);
-    if (kind === "pmtiles") {
-      const { collectArchive } = await import("./run/pool.ts");
-      return collectArchive(kind, path, {
-        threads,
-        limits,
-        sample: options.sample ?? false,
-        signal: options.signal,
-        onProgress: options.onProgress,
-      });
-    }
-    throw new Error(`Reading ${kind} archives is not implemented yet`);
+    const { collectArchive } = await import("./run/pool.ts");
+    return collectArchive(kind, path, {
+      threads,
+      limits,
+      sample: options.sample ?? false,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
   }
   if (isIterable(input)) {
     return collectFeatures(input, limits, options.signal);

@@ -19,8 +19,10 @@ describe("tilestats", () => {
   });
 
   test("an .mbtiles path dispatches to its archive reader", async () => {
-    await expect(tilestats("A.MBTiles")).rejects.toThrow(/not implemented/);
-    await expect(tilestats(pathToFileURL("/tmp/a.mbtiles"))).rejects.toThrow(/not implemented/);
+    await expect(tilestats("/nonexistent/A.MBTiles")).rejects.toThrow(/\/nonexistent\/A\.MBTiles/);
+    await expect(tilestats(pathToFileURL("/nonexistent/a.mbtiles"))).rejects.toThrow(
+      /\/nonexistent\/a\.mbtiles/,
+    );
   });
 
   test("a .pmtiles path dispatches to its archive reader", async () => {
