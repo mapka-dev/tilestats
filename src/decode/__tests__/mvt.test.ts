@@ -1,3 +1,4 @@
+import { PbfWriter } from "pbf";
 import { describe, expect, test } from "vitest";
 import { encodeMvt, varintValue, zigzag } from "../../__tests__/helpers/mvt-encode.ts";
 import { resolveLimits } from "../../stats/limits.ts";
@@ -103,6 +104,47 @@ describe("addMvtTile", () => {
   test("plain counts without zooms", () => {
     const s = decoded(roadsTile(), null);
     expect(layersOf(s)[0].count).toEqual(3);
+  });
+
+  describe("malformed tags", () => {
+    // One layer with keys a, b and two string values; the feature's tags field is the given raw bytes.
+    function tileWithTags(tags: number[], trailing: number[] = []): Uint8Array {
+      const feature = new PbfWriter();
+      feature.writeBytesField(2, Uint8Array.from(tags));
+      const layer = new PbfWriter();
+      layer.writeStringField(1, "l");
+      layer.writeBytesField(2, Uint8Array.from([...feature.finish(), ...trailing]));
+      layer.writeStringField(3, "a");
+      layer.writeStringField(3, "b");
+      for (const text of ["x", "y"]) {
+        const value = new PbfWriter();
+        value.writeStringField(1, text);
+        layer.writeBytesField(4, value.finish());
+      }
+      const tile = new PbfWriter();
+      tile.writeBytesField(3, layer.finish());
+      return tile.finish();
+    }
+
+    test("a valid pair is accepted", () => {
+      expect(() => decoded(tileWithTags([0, 1]))).not.toThrow();
+    });
+
+    test("odd-length tags throw", () => {
+      expect(() => decoded(tileWithTags([0, 1, 1], [0x18, 1]))).toThrow(RangeError);
+    });
+
+    test("a varint straddling the end of the tags throws", () => {
+      expect(() => decoded(tileWithTags([0, 0x81], [0x18, 1]))).toThrow(RangeError);
+    });
+
+    test("a key index out of range throws", () => {
+      expect(() => decoded(tileWithTags([2, 0]))).toThrow(/key index 2 out of range/);
+    });
+
+    test("a value index out of range throws", () => {
+      expect(() => decoded(tileWithTags([0, 2]))).toThrow(/value index 2 out of range/);
+    });
   });
 
   test("tileDecoder('mvt') decodes like addMvtTile", async () => {

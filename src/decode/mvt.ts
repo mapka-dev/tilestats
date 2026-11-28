@@ -118,9 +118,21 @@ function addLayer(stats: Stats, r: Reader, end: number, zooms: readonly number[]
     r.pos = tagsStart;
     while (r.pos < tagsStop) {
       const k = r.varint();
+      if (r.pos >= tagsStop) {
+        throw new RangeError("Malformed tags: odd length");
+      }
       const v = r.varint();
+      if (r.pos > tagsStop) {
+        throw new RangeError("Malformed tags: varint crosses the end of the tags");
+      }
+      if (k >= keys.length) {
+        throw new RangeError(`Tag key index ${k} out of range (${keys.length} keys)`);
+      }
+      if (v >= values.length) {
+        throw new RangeError(`Tag value index ${v} out of range (${values.length} values)`);
+      }
       const value = values[v];
-      if (value === undefined || k >= keys.length) {
+      if (value === undefined) {
         continue;
       }
       let attribute = attributes[k];
