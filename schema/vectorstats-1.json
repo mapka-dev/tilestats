@@ -328,15 +328,11 @@
       "type": [
         "string",
         "number",
-        "boolean",
-        "integer"
+        "boolean"
       ]
     },
     "bound": {
-      "type": [
-        "number",
-        "integer"
-      ]
+      "type": "number"
     },
     "totalLayer": {
       "type": "object",

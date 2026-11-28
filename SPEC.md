@@ -118,22 +118,10 @@ Exact 64-bit integers come from MLT tiles and from feature streams. MVT tiles ar
 reads every integer as a JavaScript `number`: an MVT integer outside the safe range is the nearest double and counts as
 `number`.
 
-In the JSON text a bigint is a JSON number with all its digits, for example `9223372036854775807`. The file is exact.
-A reader using plain `JSON.parse` gets the nearest double, `9223372036854776000`, which is enough for most uses. A
-reader that needs the digits uses the reviver's `context.source`:
-
-```js
-const stats = JSON.parse(text, (key, value, context) =>
-  typeof value === "number" && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source)
-    ? BigInt(context.source)
-    : value,
-);
-```
-
-This turns every integer written outside the safe range into a `bigint`, in `top`, `examples`, `min` and `max`.
-Integers inside the safe range stay numbers. A JavaScript `number` of magnitude 2^53 or more is also written as plain
-digits (below 10^21, where JavaScript switches to exponent notation), so the reviver turns it into a `bigint` too, and
-`types` is what tells a bigint from a number.
+In the JSON text a bigint is written as the nearest double, for example `9223372036854775807` as
+`9223372036854776000`, in `top`, `examples`, `min` and `max`. Plain `JSON.parse` reads every document, and `types` is
+what tells a bigint from a number. Counting is done before rounding: `distinct`, `top` counts and `min`/`max` are taken
+over the exact values, so two bigints that round to the same double are still two distinct values.
 
 ## values
 
@@ -155,7 +143,7 @@ units, never between the halves of a surrogate pair) before anything else sees t
 ## min, max and integer
 
 Present as `type` says: `min` and `max` on `integer`, `number` and `mixed-numeric`, `integer` on `mixed-numeric` only.
-`min` and `max` are taken over numbers and bigints together, exactly; a bigint bound is written with all its digits.
+`min` and `max` are taken over numbers and bigints together, exactly; a bigint bound is written as its nearest double.
 `integer` is true when every number is an integer; bigints always are. On a purely numeric attribute that flag is the
 choice between `integer` and `number`.
 

@@ -9,9 +9,6 @@ export interface CountsJSON {
   total: number;
 }
 
-/** An integer outside the safe range, as text that `JSON.stringify` writes unquoted. */
-export type RawInteger = ReturnType<typeof JSON.rawJSON>;
-
 /** Names for the `$defs` of the generated JSON Schema, and extra keywords zod cannot express. */
 export const jsonSchemaMetadata = z.registry<{ id: string } & Record<string, unknown>>();
 
@@ -36,17 +33,13 @@ export type TypeCounts = z.infer<typeof TypesSchema>;
 
 // Output values
 
-export const RawIntegerSchema = z.custom<RawInteger>(value => JSON.isRawJSON(value), {
-  error: "Expected an integer written with JSON.rawJSON",
-});
-
-export type OutputValue = string | number | boolean | RawInteger;
+export type OutputValue = string | number | boolean;
 
 const OutputValueSchema = z
-  .union([z.string(), z.number(), z.boolean(), RawIntegerSchema])
+  .union([z.string(), z.number(), z.boolean()])
   .register(jsonSchemaMetadata, { id: "value" });
 
-const BoundSchema = z.union([z.number(), RawIntegerSchema]).register(jsonSchemaMetadata, { id: "bound" });
+const BoundSchema = z.number().register(jsonSchemaMetadata, { id: "bound" });
 
 const ValuesSchema = z
   .discriminatedUnion("exact", [

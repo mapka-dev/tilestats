@@ -7,7 +7,8 @@ JSON Schema at `@mapka/tilestats/schema/vectorstats-1.json`.
 
 - Reads `.pmtiles` and `.mbtiles` archives with MVT or MLT tiles, and any iterable of features.
 - Streams: one tile at a time on one thread, in memory bounded by the limits, not by the size of the archive.
-- 64-bit integers from MLT tiles and feature streams stay exact.
+- 64-bit integers from MLT tiles and feature streams are counted exactly; values outside the safe range are written as
+  the nearest double, and `types.bigint` says how many there were.
 
 Requires Node 26 or newer.
 
@@ -140,19 +141,6 @@ attribute's `present` are objects keyed by zoom: the number of features in all t
 split across tiles counts once per tile, so a count is not a number of map objects, and a tile stored once but used at
 many addresses (ocean, land fill) counts at every address. With `"total"` (features), they
 are plain numbers of rows. See [SPEC.md](SPEC.md).
-
-### Reading bigints exactly
-
-A 64-bit integer outside the safe range is written with all its digits, which plain `JSON.parse` rounds to a double.
-To get a `bigint` back, use the reviver's `context.source`:
-
-```ts
-const document = JSON.parse(text, (key, value, context) =>
-  typeof value === "number" && !Number.isSafeInteger(value) && /^-?\d+$/.test(context.source)
-    ? BigInt(context.source)
-    : value,
-);
-```
 
 ## CLI
 

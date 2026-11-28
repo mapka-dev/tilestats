@@ -9,7 +9,6 @@ import {
   type Options,
   OptionsSchema,
   type OutputValue,
-  type RawInteger,
   type TypeCounts,
   type VectorStats,
   type VectorStatsLayer,
@@ -118,9 +117,9 @@ function sketchKey(value: Scalar): string {
   }
 }
 
-/** A bigint as integer text that `JSON.stringify` writes unquoted. */
-function outputValue<T>(value: T | bigint): T | RawInteger {
-  return typeof value === "bigint" ? JSON.rawJSON(value.toString()) : value;
+/** A bigint is written as its nearest double; `types` still counts it as a bigint. */
+function outputValue<T>(value: T | bigint): T | number {
+  return typeof value === "bigint" ? Number(value) : value;
 }
 
 // Statistics, updated in place one feature at a time
