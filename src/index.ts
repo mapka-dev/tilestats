@@ -5,7 +5,6 @@ export type {
   Limits,
   Options,
   OutputValue,
-  RawInteger,
   TypeCounts,
   VectorStats,
   VectorStatsAttribute,
