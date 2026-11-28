@@ -68,9 +68,12 @@ jobs:
           --yes
 
     # from-package publishes every version missing from the registry, so a manual
-    # run on master retries a failed publish without re-tagging
+    # run on master retries a failed publish without re-tagging.
+    # --ignore-scripts: the Build step has built everything, and lerna-lite crashes running
+    # a lifecycle script (husky's prepare) of a manifest whose scripts stripPackageKeys removed
     - name: "Publish"
       run: |
         yarn lerna publish from-package \
+          --ignore-scripts \
           --loglevel debug \
           --yes
