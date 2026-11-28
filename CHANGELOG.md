@@ -4,6 +4,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.2.1](https://github.com/mapka-dev/tilestats/compare/v0.2.0...v0.2.1) (2026-11-28)
+
+### Bug Fixes
+
+* bound decompression and reads of untrusted archives ([7d70858](https://github.com/mapka-dev/tilestats/commit/7d7085821445a52bc78854d1f580735a0a6a17f8)) - by @chyzwar
+
+## [0.2.1](https://github.com/mapka-dev/tilestats/compare/v0.2.0...v0.2.1) (2026-11-28)
+
+### Bug Fixes
+
+* bound decompression and reads of untrusted archives ([7d70858](https://github.com/mapka-dev/tilestats/commit/7d7085821445a52bc78854d1f580735a0a6a17f8)) - by @chyzwar
+
 ## [0.2.0](https://github.com/mapka-dev/tilestats/compare/v0.1.1...v0.2.0) (2026-11-28)
 
 ### Features
