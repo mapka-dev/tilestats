@@ -1,7 +1,8 @@
-import type { Limits } from "../types.ts";
+import type { Limits, VectorStats } from "../types.ts";
 import { isRecord } from "./counts.ts";
 import { DEFAULT_LIMITS, resolveLimits } from "./limits.ts";
 import { LayerStats, type LayerJSON } from "./layer.ts";
+import { toVectorStats } from "./output.ts";
 
 export interface StatsJSON {
   version: 1;
@@ -35,6 +36,11 @@ export class Stats {
       this.layers.set(name, layer);
     }
     return layer;
+  }
+
+  /** @internal */
+  layerEntries(): IterableIterator<[string, LayerStats]> {
+    return this.layers.entries();
   }
 
   static merge(...stats: Stats[]): Stats {
@@ -91,5 +97,9 @@ export class Stats {
           .map(([name, layer]) => [name, layer.toJSON()]),
       ),
     };
+  }
+
+  vectorstats(): VectorStats {
+    return toVectorStats(this);
   }
 }

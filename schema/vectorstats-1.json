@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mapka-dev/tilestats/blob/master/schema/vectorstats-1.json",
+  "title": "vectorstats version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "layers"],
+  "properties": {
+    "version": { "const": 1 },
+    "layers": { "type": "array", "items": { "$ref": "#/$defs/layer" } }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "counts": {
+      "oneOf": [
+        { "$ref": "#/$defs/count" },
+        {
+          "type": "object",
+          "propertyNames": { "pattern": "^(0|[1-9][0-9]*)$" },
+          "additionalProperties": { "$ref": "#/$defs/count" }
+        }
+      ]
+    },
+    "value": { "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }] },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layer", "count", "geometry", "attributes"],
+      "properties": {
+        "layer": { "type": "string" },
+        "count": { "$ref": "#/$defs/counts" },
+        "geometry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "Point": { "$ref": "#/$defs/count" },
+            "LineString": { "$ref": "#/$defs/count" },
+            "Polygon": { "$ref": "#/$defs/count" }
+          }
+        },
+        "attributes": { "type": "array", "items": { "$ref": "#/$defs/attribute" } }
+      }
+    },
+    "attribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attribute", "present", "types", "distinct", "exact"],
+      "properties": {
+        "attribute": { "type": "string" },
+        "present": { "$ref": "#/$defs/counts" },
+        "types": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "string": { "$ref": "#/$defs/count" },
+            "number": { "$ref": "#/$defs/count" },
+            "bigint": { "$ref": "#/$defs/count" },
+            "boolean": { "$ref": "#/$defs/count" },
+            "json": { "$ref": "#/$defs/count" }
+          }
+        },
+        "distinct": { "$ref": "#/$defs/count" },
+        "exact": { "type": "boolean" },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "$ref": "#/$defs/value" }, { "type": "integer", "minimum": 1 }],
+            "items": false,
+            "minItems": 2
+          }
+        },
+        "examples": { "type": "array", "items": { "$ref": "#/$defs/value" } },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "integer": { "type": "boolean" }
+      },
+      "dependentRequired": {
+        "min": ["max", "integer"],
+        "max": ["min", "integer"],
+        "integer": ["min", "max"]
+      },
+      "if": { "properties": { "exact": { "const": true } }, "required": ["exact"] },
+      "then": { "required": ["top"], "properties": { "top": true, "examples": false } },
+      "else": { "required": ["examples"], "properties": { "examples": true, "top": false } }
+    }
+  }
+}
