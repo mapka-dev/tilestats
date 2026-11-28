@@ -42,7 +42,7 @@ async function countsOf(path: string, threads = 1): Promise<unknown> {
 }
 
 describe("mbtiles archives", () => {
-  test.each(["tiles", "map-images"] as const)("reads the %s layout", async (layout) => {
+  test.each(["tiles", "map-images", "tiles-shallow"] as const)("reads the %s layout", async (layout) => {
     const path = pathOf();
     writeMbtiles(path, tiles, { format: "pbf", layout, gzip: true });
     const pm = pathOf("pmtiles");
@@ -96,6 +96,50 @@ describe("mbtiles archives", () => {
     }
     const stats = (await countsOf(path)) as { layers: { count: object }[] };
     expect(stats.layers[0].count).toEqual({ 3: 4, 4: 4 });
+  });
+
+  test("tiles-shallow dedupes a tile_data_id per zoom and keeps each zoom", async () => {
+    const path = pathOf();
+    const data = tile(4);
+    writeMbtiles(
+      path,
+      [
+        { z: 3, x: 0, y: 0, data },
+        { z: 3, x: 5, y: 2, data },
+        { z: 4, x: 1, y: 1, data },
+        { z: 4, x: 2, y: 1, data: tile(1, "z") },
+      ],
+      { format: "pbf", layout: "tiles-shallow", gzip: true },
+    );
+    const source = await open(path);
+    try {
+      const refs = await source.list();
+      expect(refs).toEqual([
+        { rowid: 1, size: refs[0].size, zooms: [3, 4] },
+        { rowid: 2, size: refs[1].size, zooms: [4] },
+      ]);
+      expect(refs[0].size).toBeGreaterThan(0);
+    } finally {
+      await source.close();
+    }
+    const stats = (await countsOf(path)) as { layers: { count: object }[] };
+    expect(stats.layers[0].count).toEqual({ 3: 4, 4: 5 });
+  });
+
+  test("a tiles view over unknown tables is an unsupported layout", async () => {
+    const path = pathOf();
+    writeMbtiles(path, [], { format: "pbf", layout: "tiles-view", gzip: false });
+    await expect(open(path)).rejects.toThrow(
+      `${path}: unsupported MBTiles layout: tiles is a view without map/images or tiles_shallow/tiles_data`,
+    );
+  });
+
+  test("close is idempotent", async () => {
+    const path = pathOf();
+    writeMbtiles(path, tiles, { format: "pbf", layout: "tiles", gzip: false });
+    const source = await open(path);
+    await source.close();
+    await expect(source.close()).resolves.toBeUndefined();
   });
 
   test("refs are plain objects ordered by rowid with the stored size", async () => {

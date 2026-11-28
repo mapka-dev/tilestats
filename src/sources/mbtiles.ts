@@ -7,6 +7,25 @@ export type MbtilesRef = TileRef & { rowid: number };
 
 const formats: Record<string, TileFormat> = { pbf: "mvt", mlt: "mlt" };
 
+type Layout = "map-images" | "tiles-shallow" | "tiles";
+
+const listSql: Record<Layout, string> = {
+  "map-images": `SELECT DISTINCT images.rowid AS rowid, length(images.tile_data) AS size,
+      map.zoom_level AS zoom
+    FROM map JOIN images USING (tile_id) ORDER BY images.rowid, map.zoom_level`,
+  "tiles-shallow": `SELECT DISTINCT tiles_data.tile_data_id AS rowid, length(tiles_data.tile_data) AS size,
+      tiles_shallow.zoom_level AS zoom
+    FROM tiles_shallow JOIN tiles_data USING (tile_data_id)
+    ORDER BY tiles_data.tile_data_id, tiles_shallow.zoom_level`,
+  tiles: "SELECT rowid, length(tile_data) AS size, zoom_level AS zoom FROM tiles ORDER BY rowid",
+};
+
+const readSql: Record<Layout, string> = {
+  "map-images": "SELECT tile_data FROM images WHERE rowid = ?",
+  "tiles-shallow": "SELECT tile_data FROM tiles_data WHERE tile_data_id = ?",
+  tiles: "SELECT tile_data FROM tiles WHERE rowid = ?",
+};
+
 interface Row {
   rowid: number;
   size: number;
@@ -18,7 +37,8 @@ class MbtilesSource implements TileSource<MbtilesRef> {
   readonly format: TileFormat;
   private readonly db: DatabaseSync;
   private readonly rows: Record<string, unknown>;
-  private readonly mapImages: boolean;
+  private readonly layout: Layout;
+  private closed = false;
   private readonly tile: StatementSync;
 
   constructor(
@@ -26,18 +46,14 @@ class MbtilesSource implements TileSource<MbtilesRef> {
     format: TileFormat,
     db: DatabaseSync,
     rows: Record<string, unknown>,
-    mapImages: boolean,
+    layout: Layout,
   ) {
     this.path = path;
     this.format = format;
     this.db = db;
     this.rows = rows;
-    this.mapImages = mapImages;
-    this.tile = db.prepare(
-      mapImages
-        ? "SELECT tile_data FROM images WHERE rowid = ?"
-        : "SELECT tile_data FROM tiles WHERE rowid = ?",
-    );
+    this.layout = layout;
+    this.tile = db.prepare(readSql[layout]);
   }
 
   private fail(error: unknown): Error {
@@ -48,14 +64,7 @@ class MbtilesSource implements TileSource<MbtilesRef> {
   async list(): Promise<MbtilesRef[]> {
     try {
       const rows = this.db
-        .prepare(
-          this.mapImages
-            ? `SELECT DISTINCT images.rowid AS rowid, length(images.tile_data) AS size,
-                 map.zoom_level AS zoom
-               FROM map JOIN images USING (tile_id) ORDER BY images.rowid, map.zoom_level`
-            : `SELECT rowid, length(tile_data) AS size, zoom_level AS zoom
-               FROM tiles ORDER BY rowid`,
-        )
+        .prepare(listSql[this.layout])
         .all() as unknown as Row[];
       const refs: MbtilesRef[] = [];
       for (const { rowid, size, zoom } of rows) {
@@ -104,7 +113,10 @@ class MbtilesSource implements TileSource<MbtilesRef> {
   }
 
   async close(): Promise<void> {
-    this.db.close();
+    if (!this.closed) {
+      this.closed = true;
+      this.db.close();
+    }
   }
 }
 
@@ -112,13 +124,16 @@ export async function open(path: string): Promise<TileSource<MbtilesRef>> {
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(path, { readOnly: true });
-    const tables = new Set(
+    const types = new Map(
       (
-        db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").all() as {
+        db.prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')").all() as {
           name: string;
+          type: string;
         }[]
-      ).map((row) => row.name),
+      ).map((row) => [row.name, row.type]),
     );
+    const isTable = (name: string) => types.get(name) === "table";
+    const tables = new Set(types.keys());
     if (!tables.has("metadata")) {
       throw new Error("not an MBTiles archive: no metadata table");
     }
@@ -136,11 +151,21 @@ export async function open(path: string): Promise<TileSource<MbtilesRef>> {
     if (format === undefined) {
       throw new Error(`unsupported tile format ${rows.format}`);
     }
-    const mapImages = tables.has("map") && tables.has("images");
-    if (!mapImages && !tables.has("tiles")) {
+    let layout: Layout;
+    if (isTable("map") && isTable("images")) {
+      layout = "map-images";
+    } else if (isTable("tiles_shallow") && isTable("tiles_data")) {
+      layout = "tiles-shallow";
+    } else if (isTable("tiles")) {
+      layout = "tiles";
+    } else if (types.get("tiles") === "view") {
+      throw new Error(
+        "unsupported MBTiles layout: tiles is a view without map/images or tiles_shallow/tiles_data",
+      );
+    } else {
       throw new Error("not an MBTiles archive: no tiles table");
     }
-    return new MbtilesSource(path, format, db, rows, mapImages);
+    return new MbtilesSource(path, format, db, rows, layout);
   } catch (error) {
     db?.close();
     const reason = error instanceof Error ? error.message : String(error);
