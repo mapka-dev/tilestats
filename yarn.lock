@@ -755,7 +755,7 @@ __metadata:
     vitest: "npm:^5.1.0"
     zod: "npm:^4.6.7"
   bin:
-    tilestats: ./dist/cli.js
+    tilestats: dist/cli.js
   languageName: unknown
   linkType: soft
 
