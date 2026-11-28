@@ -196,6 +196,9 @@ class PmtilesSource implements TileSource<PmtilesRef> {
         }
       };
       await walk(this.header.rootOffset, this.header.rootLength, 0);
+      for (const ref of byOffset.values()) {
+        ref.zooms.sort((a, b) => a - b);
+      }
       return [...byOffset.values()].sort((a, b) => a.offset - b.offset);
     } catch (error) {
       throw this.fail(error);
