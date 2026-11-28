@@ -8,9 +8,16 @@ const { version } = z
   .object({ version: z.string() })
   .parse(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")));
 
-function write(text: string): Promise<void> {
+async function write(text: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    process.stdout.write(text, (error) => (error ? reject(error) : resolve()));
+    process.stdout.write(text, (error) => {
+      if (error) {
+        reject(error);
+      }
+      else {
+        resolve();
+      }
+    });
   });
 }
 
@@ -26,7 +33,8 @@ const program = new Command()
 
 try {
   await program.parseAsync();
-} catch (error) {
+}
+catch (error) {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 }

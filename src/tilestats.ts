@@ -2,73 +2,38 @@ import { HyperLogLog } from "distillate/hll";
 import { z } from "zod";
 import {
   type AttributeBody,
+  type CountMode,
+  type CountsJSON,
   type GeometryCounts,
   type Limits,
-  LimitsInputSchema,
+  type Options,
+  OptionsSchema,
   type OutputValue,
   type RawInteger,
   type TypeCounts,
   type VectorStats,
+  type VectorStatsLayer,
 } from "./schema.ts";
-import { decode, type TileFeature, type ZoomWeights } from "./sources/decode.ts";
+import { decode } from "./sources/decode.ts";
+import type { GeometryType, TileFeature, ZoomWeight } from "./sources/formats.ts";
 
-export type GeometryType = "Point" | "MultiPoint" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon";
+export type { GeometryType } from "./sources/formats.ts";
 
 /** null and undefined are absent, as are NaN and the infinities. */
 export type Value = string | number | boolean | bigint | null | undefined;
 
-export interface Feature {
-  layer: string;
-  geometry: GeometryType | null;
+/** A feature as a caller gives it. */
+export interface Feature extends TileFeature {
   properties: Record<string, Value>;
 }
 
 export type FeatureInput = Iterable<Feature> | AsyncIterable<Feature>;
 
-/** A path to a .pmtiles or .mbtiles archive, or features. */
-export type Input = string | FeatureInput;
-
-export interface Options {
-  limits?: Partial<Limits>;
-}
-
-const OptionsSchema = z.strictObject({ limits: LimitsInputSchema });
-
-// The statistics, updated in place, one feature at a time.
+// Values
 
 /** A present attribute value: strings truncated, bigints only outside the safe integer range. */
 type Scalar = string | number | bigint | boolean;
 type Numeric = number | bigint;
-
-/** Where a feature is seen: how many tiles of each zoom, and their sum. A feature stream counts at zoom 0. */
-interface Seen {
-  zooms: ZoomWeights;
-  weight: number;
-}
-
-interface Layer {
-  /** Indexed by zoom. */
-  count: number[];
-  geometry: GeometryCounts;
-  attributes: Map<string, Attribute>;
-}
-
-interface Attribute {
-  present: number[];
-  types: TypeCounts;
-  range: { min: Numeric; max: Numeric; integer: boolean } | null;
-  /** Every value counted while there are at most `maxDistinct`, then a sketch and the smallest examples. */
-  values: { exact: true; counts: Map<Scalar, number> } | { exact: false; sketch: HyperLogLog; examples: Scalar[] };
-}
-
-const simpleGeometry: Record<GeometryType, keyof GeometryCounts> = {
-  Point: "Point",
-  MultiPoint: "Point",
-  LineString: "LineString",
-  MultiLineString: "LineString",
-  Polygon: "Polygon",
-  MultiPolygon: "Polygon",
-};
 
 const minSafe = BigInt(Number.MIN_SAFE_INTEGER);
 const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
@@ -98,20 +63,6 @@ function normalize(raw: unknown, maxStringLength: number): Scalar | null {
   }
 }
 
-/** The HyperLogLog input, as SPEC.md fixes it: a type letter keeps `"1"`, `1` and `true` apart. */
-function sketchKey(value: Scalar): string {
-  switch (typeof value) {
-    case "string":
-      return `s${value}`;
-    case "number":
-      return `n${value}`;
-    case "bigint":
-      return `i${value}`;
-    case "boolean":
-      return value ? "b1" : "b0";
-  }
-}
-
 function typeOf(value: Scalar): keyof TypeCounts {
   switch (typeof value) {
     case "string":
@@ -120,17 +71,26 @@ function typeOf(value: Scalar): keyof TypeCounts {
       return "number";
     case "bigint":
       return "bigint";
-    case "boolean":
+    default:
       return "boolean";
   }
 }
 
-const ranks: TypeCounts = { boolean: 0, number: 1, bigint: 1, string: 2 };
+/** Booleans, then numbers and bigints together, then strings. */
+function rank(value: Scalar): number {
+  switch (typeof value) {
+    case "boolean":
+      return 0;
+    case "string":
+      return 2;
+    default:
+      return 1;
+  }
+}
 
 /** Booleans, then numbers and bigints together numerically, then strings by code unit. */
 function compareValues(a: Scalar, b: Scalar): number {
-  const [typeA, typeB] = [typeOf(a), typeOf(b)];
-  const byRank = ranks[typeA] - ranks[typeB];
+  const byRank = rank(a) - rank(b);
   if (byRank !== 0) {
     return byRank;
   }
@@ -141,14 +101,77 @@ function compareValues(a: Scalar, b: Scalar): number {
     return 1;
   }
   // A number and a bigint can compare equal (2^60 as a float); the number comes first.
-  return typeA === typeB ? 0 : typeA === "number" ? -1 : 1;
+  return typeof a === typeof b ? 0 : typeof a === "number" ? -1 : 1;
 }
 
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+/** The HyperLogLog input, as SPEC.md fixes it: a type letter keeps `"1"`, `1` and `true` apart. */
+function sketchKey(value: Scalar): string {
+  switch (typeof value) {
+    case "string":
+      return `s${value}`;
+    case "number":
+      return `n${value}`;
+    case "bigint":
+      return `i${value}`;
+    default:
+      return value ? "b1" : "b0";
+  }
 }
 
-function addCounts(counts: number[], zooms: ZoomWeights): void {
+/** A bigint as integer text that `JSON.stringify` writes unquoted. */
+function outputValue<T>(value: T | bigint): T | RawInteger {
+  return typeof value === "bigint" ? JSON.rawJSON(value.toString()) : value;
+}
+
+// Statistics, updated in place one feature at a time
+
+/** Where a feature is seen: how many tiles of each zoom, and their sum. */
+interface Seen {
+  zooms: readonly ZoomWeight[];
+  weight: number;
+}
+
+interface Layer {
+  /** Indexed by zoom. */
+  count: number[];
+  geometry: GeometryCounts;
+  attributes: Map<string, Attribute>;
+}
+
+interface Attribute {
+  present: number[];
+  types: TypeCounts;
+  range: { min: Numeric; max: Numeric; integer: boolean } | null;
+  /** Every value counted while there are at most `maxDistinct`, then estimated. */
+  values: Exact | Estimated;
+}
+
+interface Exact {
+  exact: true;
+  counts: Map<Scalar, number>;
+}
+
+/** A sketch of the distinct values, and the smallest of them. */
+interface Estimated {
+  exact: false;
+  sketch: HyperLogLog;
+  examples: Scalar[];
+}
+
+const simpleGeometry: Record<GeometryType, keyof GeometryCounts> = {
+  Point: "Point",
+  MultiPoint: "Point",
+  LineString: "LineString",
+  MultiLineString: "LineString",
+  Polygon: "Polygon",
+  MultiPolygon: "Polygon",
+};
+
+function seen(zooms: readonly ZoomWeight[]): Seen {
+  return { zooms, weight: zooms.reduce((sum, { tiles }) => sum + tiles, 0) };
+}
+
+function addCounts(counts: number[], zooms: readonly ZoomWeight[]): void {
   for (const { zoom, tiles } of zooms) {
     counts[zoom] = (counts[zoom] ?? 0) + tiles;
   }
@@ -165,7 +188,8 @@ function keepExample(examples: Scalar[], value: Scalar, max: number): void {
     const mid = (low + high) >> 1;
     if (compareValues(examples[mid], value) < 0) {
       low = mid + 1;
-    } else {
+    }
+    else {
       high = mid;
     }
   }
@@ -188,8 +212,8 @@ function attributeOf(layer: Layer, name: string, limits: Limits): Attribute | nu
     return existing;
   }
   if (layer.attributes.size >= limits.maxAttributes) {
-    const largest = layer.attributes.keys().reduce((a, b) => (compareText(a, b) > 0 ? a : b));
-    if (compareText(name, largest) > 0) {
+    const largest = layer.attributes.keys().reduce((a, b) => (a > b ? a : b));
+    if (name > largest) {
       return null;
     }
     layer.attributes.delete(largest);
@@ -206,7 +230,7 @@ function attributeOf(layer: Layer, name: string, limits: Limits): Attribute | nu
 
 function addRange(attribute: Attribute, value: Numeric): void {
   const integer = typeof value === "bigint" || Number.isInteger(value);
-  const range = attribute.range;
+  const { range } = attribute;
   if (!range) {
     attribute.range = { min: value, max: value, integer };
     return;
@@ -220,6 +244,19 @@ function addRange(attribute: Attribute, value: Numeric): void {
   range.integer &&= integer;
 }
 
+function addEstimated(values: Estimated, value: Scalar, limits: Limits): void {
+  values.sketch.add(sketchKey(value));
+  keepExample(values.examples, value, limits.maxExamples);
+}
+
+function estimate(counts: Map<Scalar, number>, limits: Limits): Estimated {
+  const values: Estimated = { exact: false, sketch: new HyperLogLog({ p: 12 }), examples: [] };
+  for (const value of counts.keys()) {
+    addEstimated(values, value, limits);
+  }
+  return values;
+}
+
 function addValue(attribute: Attribute, value: Scalar, at: Seen, limits: Limits): void {
   addCounts(attribute.present, at.zooms);
   attribute.types[typeOf(value)] += at.weight;
@@ -227,22 +264,14 @@ function addValue(attribute: Attribute, value: Scalar, at: Seen, limits: Limits)
     addRange(attribute, value);
   }
 
-  const values = attribute.values;
+  const { values } = attribute;
   if (!values.exact) {
-    values.sketch.add(sketchKey(value));
-    keepExample(values.examples, value, limits.maxExamples);
+    addEstimated(values, value, limits);
     return;
   }
   values.counts.set(value, (values.counts.get(value) ?? 0) + at.weight);
   if (values.counts.size > limits.maxDistinct) {
-    // Past the limit only a sketch of the values and the smallest of them are kept.
-    const sketch = new HyperLogLog({ p: 12 });
-    const examples: Scalar[] = [];
-    for (const counted of values.counts.keys()) {
-      sketch.add(sketchKey(counted));
-      keepExample(examples, counted, limits.maxExamples);
-    }
-    attribute.values = { exact: false, sketch, examples };
+    attribute.values = estimate(values.counts, limits);
   }
 }
 
@@ -268,15 +297,7 @@ function addFeature(layers: Map<string, Layer>, feature: TileFeature, at: Seen, 
   }
 }
 
-// The document.
-
-function outputValue(value: Scalar): OutputValue {
-  return typeof value === "bigint" ? JSON.rawJSON(value.toString()) : value;
-}
-
-function bound(value: Numeric): number | RawInteger {
-  return typeof value === "bigint" ? JSON.rawJSON(value.toString()) : value;
-}
+// Output
 
 function toValues({ values }: Attribute, limits: Limits): AttributeBody["values"] {
   if (values.exact) {
@@ -294,50 +315,59 @@ function toValues({ values }: Attribute, limits: Limits): AttributeBody["values"
 
 /** The kind of an attribute: numeric with a range, a single other kind, or mixed. */
 function toBody(attribute: Attribute, limits: Limits): AttributeBody {
-  const types = { ...attribute.types };
+  const { types, range } = attribute;
   const values = toValues(attribute, limits);
-  const others = (["string", "boolean"] as const).filter((type) => types[type] > 0);
-  const range = attribute.range;
+  const others = (["string", "boolean"] as const).filter(type => types[type] > 0);
   if (!range) {
     return { type: others.length === 1 ? others[0] : "mixed", types, values };
   }
-  const [min, max] = [bound(range.min), bound(range.max)];
+  const min = outputValue(range.min);
+  const max = outputValue(range.max);
   if (others.length === 0) {
     return { type: range.integer ? "integer" : "number", types, min, max, values };
   }
   return { type: "mixed-numeric", types, min, max, integer: range.integer, values };
 }
 
-function toLayers<C>(layers: Map<string, Layer>, countsOf: (counts: number[]) => C, limits: Limits) {
+function toLayers<M extends CountMode>(
+  layers: Map<string, Layer>,
+  countsOf: (counts: number[]) => CountsJSON[M],
+  limits: Limits,
+): VectorStatsLayer<M>[] {
   return layers
     .entries()
     .toArray()
-    .sort(([a], [b]) => compareText(a, b))
+    .sort(([a], [b]) => compareValues(a, b))
     .map(([name, layer]) => ({
       layer: name,
       count: countsOf(layer.count),
-      geometry: { ...layer.geometry },
+      geometry: layer.geometry,
       attributes: layer.attributes
         .entries()
         .toArray()
-        .sort(([a], [b]) => compareText(a, b))
+        .sort(([a], [b]) => compareValues(a, b))
         .map(([attribute, stats]) => ({ attribute, present: countsOf(stats.present), ...toBody(stats, limits) })),
     }));
 }
 
 /** The indices of a sparse array enumerate in ascending order. */
-const byZoom = (counts: number[]): Record<string, number> => Object.fromEntries(Object.entries(counts));
-const total = (counts: number[]): number => counts[0] ?? 0;
+function byZoom(counts: number[]): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts));
+}
 
-// The loop.
+function total(counts: number[]): number {
+  return counts.reduce((sum, count) => sum + count, 0);
+}
 
-const ONE_ROW: Seen = { zooms: [{ zoom: 0, tiles: 1 }], weight: 1 };
+// The loop
+
+const oneRow = seen([{ zoom: 0, tiles: 1 }]);
 
 /** The vectorstats of the archive at `path`, or of a stream of features. */
 export function tilestats(path: string, options?: Options): Promise<VectorStats<"zoom">>;
 export function tilestats(features: FeatureInput, options?: Options): Promise<VectorStats<"total">>;
-export function tilestats(input: Input, options?: Options): Promise<VectorStats>;
-export async function tilestats(input: Input, options: Options = {}): Promise<VectorStats> {
+export function tilestats(input: string | FeatureInput, options?: Options): Promise<VectorStats>;
+export async function tilestats(input: string | FeatureInput, options: Options = {}): Promise<VectorStats> {
   const parsed = OptionsSchema.safeParse(options);
   if (!parsed.success) {
     throw new TypeError(`Invalid options: ${z.prettifyError(parsed.error)}`, { cause: parsed.error });
@@ -347,22 +377,23 @@ export async function tilestats(input: Input, options: Options = {}): Promise<Ve
 
   if (typeof input !== "string") {
     for await (const feature of input) {
-      addFeature(layers, feature, ONE_ROW, limits);
+      addFeature(layers, feature, oneRow, limits);
     }
-    return { version: 1, counts: "total", layers: toLayers(layers, total, limits) };
+    return { version: 1, counts: "total", layers: toLayers<"total">(layers, total, limits) };
   }
 
   try {
     // Each stored tile is decoded once and counted for every tile address that uses it.
     for await (const tile of decode(input)) {
-      const at: Seen = { zooms: tile.zooms, weight: tile.zooms.reduce((sum, { tiles }) => sum + tiles, 0) };
+      const at = seen(tile.zooms);
       for (const feature of tile.features) {
         addFeature(layers, feature, at, limits);
       }
     }
-  } catch (error) {
+  }
+  catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`${input}: ${reason}`, { cause: error });
   }
-  return { version: 1, counts: "zoom", layers: toLayers(layers, byZoom, limits) };
+  return { version: 1, counts: "zoom", layers: toLayers<"zoom">(layers, byZoom, limits) };
 }

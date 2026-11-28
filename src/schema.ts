@@ -9,8 +9,8 @@ export interface CountsJSON {
   total: number;
 }
 
-/** What `JSON.rawJSON` returns: text that `JSON.stringify` writes unquoted. */
-export type RawInteger = { readonly rawJSON: string };
+/** An integer outside the safe range, as text that `JSON.stringify` writes unquoted. */
+export type RawInteger = ReturnType<typeof JSON.rawJSON>;
 
 /** Names for the `$defs` of the generated JSON Schema, and extra keywords zod cannot express. */
 export const jsonSchemaMetadata = z.registry<{ id: string } & Record<string, unknown>>();
@@ -34,9 +34,9 @@ const TypesSchema = z
 export type GeometryCounts = z.infer<typeof GeometrySchema>;
 export type TypeCounts = z.infer<typeof TypesSchema>;
 
-// Output
+// Output values
 
-export const RawIntegerSchema = z.custom<RawInteger>((value) => JSON.isRawJSON(value), {
+export const RawIntegerSchema = z.custom<RawInteger>(value => JSON.isRawJSON(value), {
   error: "Expected an integer written with JSON.rawJSON",
 });
 
@@ -87,6 +87,7 @@ export type AttributeBody =
   | z.infer<typeof NumericBodySchema>
   | z.infer<typeof MixedNumericBodySchema>;
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the zod type is the inferred one
 function vectorStatsSchema<M extends CountMode, C extends z.ZodType<CountsJSON[M]>>(mode: M, counts: C) {
   const named = { attribute: z.string(), present: counts };
   const attribute = z
@@ -131,37 +132,23 @@ export interface VectorStatsLayer<M extends CountMode = CountMode> {
   attributes: VectorStatsAttribute<M>[];
 }
 
-// Limits
+// Options
 
-export const DEFAULT_LIMITS = Object.freeze({
-  maxAttributes: 1000,
-  maxDistinct: 1000,
-  maxTop: 100,
-  maxExamples: 10,
-  maxStringLength: 256,
-});
-
-const limitsShape = {
-  maxAttributes: positive,
-  maxDistinct: positive,
-  maxTop: positive,
-  maxExamples: positive,
-  maxStringLength: positive,
-};
-
-export const LimitsSchema = z
-  .strictObject(limitsShape)
-  .refine((limits) => limits.maxTop <= limits.maxDistinct, {
+const LimitsSchema = z
+  .strictObject({
+    maxAttributes: positive.default(1000),
+    maxDistinct: positive.default(1000),
+    maxTop: positive.default(100),
+    maxExamples: positive.default(10),
+    maxStringLength: positive.default(256),
+  })
+  .refine(limits => limits.maxTop <= limits.maxDistinct, {
     path: ["maxTop"],
     error: "maxTop must not exceed maxDistinct",
   });
 
-/** Limits as a caller gives them: any subset, the rest from `DEFAULT_LIMITS`. */
-export const LimitsInputSchema = z
-  .strictObject(limitsShape)
-  .partial()
-  .default({})
-  .transform((limits) => ({ ...DEFAULT_LIMITS, ...limits }))
-  .pipe(LimitsSchema);
+/** Any subset of the limits; the rest take their defaults. */
+export const OptionsSchema = z.strictObject({ limits: LimitsSchema.prefault({}) });
 
-export type Limits = z.infer<typeof LimitsSchema>;
+export type Options = z.input<typeof OptionsSchema>;
+export type Limits = z.output<typeof LimitsSchema>;
