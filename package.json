@@ -23,7 +23,9 @@
     },
     "./schema/vectorstats-1.json": "./schema/vectorstats-1.json"
   },
-  "bin": "./dist/cli.js",
+  "bin": {
+    "tilestats": "./dist/cli.js"
+  },
   "files": [
     "dist",
     "vendor",

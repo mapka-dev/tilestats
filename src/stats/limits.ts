@@ -3,8 +3,8 @@ import type { Limits } from "../types.ts";
 export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   maxAttributes: 1000,
   maxDistinct: 1000,
-  maxTop: 10,
-  maxExamples: 5,
+  maxTop: 100,
+  maxExamples: 10,
   maxStringLength: 256,
 });
 
