@@ -559,6 +559,16 @@ of `schema/vectorstats-1.json`. Stored values become their `Val.key` strings.
   `JSON.isRawJSON`, and the generated JSON Schema represents it as `{ "type": "integer" }` (override in
   `z.toJSONSchema`). Validation of output in tests uses `VectorStatsSchema.parse` on the object itself, not a JSON
   round trip.
+- Attribute shape (output, and changed from Task 5): `{ attribute, present, type, types, values }` plus a numeric
+  range. Zod: one base object, variants built with `.extend`, two discriminated unions:
+  - `values`: `z.discriminatedUnion("exact", [{ exact: true, distinct, top }, { exact: false, distinct, examples }])`.
+  - attribute: `z.discriminatedUnion("type", …)` over `"string" | "boolean" | "json"` (no range), `"number"` (`min`,
+    `max`, `integer` required) and `"mixed"` (range optional, required exactly when `types` has `number` or
+    `bigint`, enforced with a refinement). `type` is the single kind when all values share one (number and bigint
+    both count as `number`), else `mixed`.
+  The state's attribute (`AttributeJSON`) is also a discriminated union on `exact` (`values` vs `sketch` +
+  `examples`), base + `.extend`, and keeps its range as an optional nested `range: { min, max, integer }` present
+  exactly when it has numerics. TypeScript narrows on `type` and `exact`; no casts.
 - `scripts/schema.ts` writes `z.toJSONSchema(VectorStatsSchema, { target: "draft-2020-12" })` plus `$id`
   (`https://mapka.dev/schema/vectorstats-1.json`) and `title` to `schema/vectorstats-1.json`, formatted with two-space
   indentation.
