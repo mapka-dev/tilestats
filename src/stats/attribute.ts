@@ -1,5 +1,5 @@
 import type { Limits, ValueType } from "../types.ts";
-import { type CountsJSON, ZoomCounts } from "./counts.ts";
+import { asCount, type CountsJSON, isRecord, ZoomCounts } from "./counts.ts";
 import { HyperLogLog } from "./hll.ts";
 import { compareVals, fromTagged, type TaggedValue, toTagged, type Val } from "./value.ts";
 
@@ -15,6 +15,32 @@ export interface AttributeJSON {
 }
 
 const typeOrder: ValueType[] = ["boolean", "number", "bigint", "string", "json"];
+
+function parseTagged(tagged: unknown): Val {
+  if (typeof tagged === "string" || typeof tagged === "boolean") {
+    return fromTagged(tagged);
+  }
+  if (typeof tagged === "number" && Number.isFinite(tagged)) {
+    return fromTagged(tagged);
+  }
+  if (isRecord(tagged) && Object.keys(tagged).length === 1) {
+    if (typeof tagged.bigint === "string" && /^-?\d+$/.test(tagged.bigint)) {
+      return fromTagged({ bigint: tagged.bigint });
+    }
+    if (typeof tagged.json === "string") {
+      return fromTagged({ json: tagged.json });
+    }
+  }
+  throw new TypeError("Malformed tagged value");
+}
+
+function parseNumeric(tagged: unknown): Val {
+  const val = parseTagged(tagged);
+  if (!isNumeric(val)) {
+    throw new TypeError("The attribute min and max must be numbers");
+  }
+  return val;
+}
 
 function isNumeric(val: Val): boolean {
   return val.type === "number" || val.type === "bigint";
@@ -141,27 +167,72 @@ export class AttributeStats {
     return json;
   }
 
-  static fromJSON(json: AttributeJSON, limits: Limits, zoomed: boolean): AttributeStats {
+  static fromJSON(input: unknown, limits: Limits, zoomed: boolean): AttributeStats {
+    if (!isRecord(input)) {
+      throw new TypeError("An attribute must be an object");
+    }
+    const json = input;
     const stats = new AttributeStats(limits, zoomed);
     stats.present.merge(ZoomCounts.fromJSON(json.present, zoomed));
-    for (const [type, n] of Object.entries(json.types) as [ValueType, number][]) {
-      stats.types.set(type, n);
+    if (!isRecord(json.types)) {
+      throw new TypeError("The attribute types must be an object");
+    }
+    for (const [type, n] of Object.entries(json.types)) {
+      if (!typeOrder.includes(type as ValueType)) {
+        throw new TypeError(`Unknown value type ${type}`);
+      }
+      stats.types.set(type as ValueType, asCount(n, `count of type ${type}`));
+    }
+    if (typeof json.integer !== "boolean") {
+      throw new TypeError("The attribute integer flag must be a boolean");
     }
     stats.integer = json.integer;
-    if (json.min !== undefined && json.max !== undefined) {
-      stats.min = fromTagged(json.min);
-      stats.max = fromTagged(json.max);
+    if ((json.min === undefined) !== (json.max === undefined)) {
+      throw new TypeError("The attribute needs both min and max or neither");
+    }
+    if (json.min !== undefined) {
+      stats.min = parseNumeric(json.min);
+      stats.max = parseNumeric(json.max);
     }
     if (json.values !== undefined) {
-      for (const [tagged, count] of json.values) {
-        const val = fromTagged(tagged);
-        stats.values?.set(val.key, { val, count });
+      if (json.sketch !== undefined || json.examples !== undefined) {
+        throw new TypeError("An attribute has either values or a sketch, not both");
       }
-    } else {
-      stats.values = null;
-      stats.sketch = HyperLogLog.fromBase64(json.sketch ?? "");
-      stats.sample = (json.examples ?? []).map(fromTagged);
+      if (!Array.isArray(json.values) || json.values.length > limits.maxDistinct) {
+        throw new TypeError(
+          `The attribute values must be an array of at most ${limits.maxDistinct} entries`,
+        );
+      }
+      const values = new Map<string, { val: Val; count: number }>();
+      for (const entry of json.values as unknown[]) {
+        if (!Array.isArray(entry) || entry.length !== 2) {
+          throw new TypeError("An attribute value must be a [value, count] pair");
+        }
+        const val = parseTagged(entry[0]);
+        const count = asCount(entry[1], "value count");
+        if (count < 1 || values.has(val.key)) {
+          throw new TypeError(`The attribute value ${val.key} has a zero count or is duplicated`);
+        }
+        values.set(val.key, { val, count });
+      }
+      stats.values = values;
+      return stats;
     }
+    if (typeof json.sketch !== "string" || !Array.isArray(json.examples)) {
+      throw new TypeError("An attribute has either values or a sketch with examples");
+    }
+    if (json.examples.length > limits.maxExamples) {
+      throw new TypeError(`The attribute examples must be at most ${limits.maxExamples}`);
+    }
+    const sample = (json.examples as unknown[]).map(parseTagged);
+    for (let i = 1; i < sample.length; i++) {
+      if (compareVals(sample[i - 1], sample[i]) >= 0) {
+        throw new TypeError("The attribute examples must be sorted and distinct");
+      }
+    }
+    stats.values = null;
+    stats.sketch = HyperLogLog.fromBase64(json.sketch);
+    stats.sample = sample;
     return stats;
   }
 

@@ -35,15 +35,32 @@ export class ZoomCounts {
     return this.zoomed ? Object.fromEntries(this.byZoom) : this.total;
   }
 
-  static fromJSON(json: CountsJSON, zoomed: boolean): ZoomCounts {
+  static fromJSON(json: unknown, zoomed: boolean): ZoomCounts {
     const counts = new ZoomCounts(zoomed);
-    if (typeof json === "number") {
-      counts.total = json;
-    } else {
-      for (const [zoom, n] of Object.entries(json)) {
-        counts.byZoom.set(Number(zoom), n);
+    if (!zoomed) {
+      counts.total = asCount(json, "count");
+      return counts;
+    }
+    if (!isRecord(json)) {
+      throw new TypeError("A zoomed count must be a record keyed by zoom");
+    }
+    for (const [zoom, n] of Object.entries(json)) {
+      if (!/^(0|[1-9]\d*)$/.test(zoom)) {
+        throw new TypeError(`Zoom must be a non-negative integer, got ${zoom}`);
       }
+      counts.byZoom.set(Number(zoom), asCount(n, `count of zoom ${zoom}`));
     }
     return counts;
   }
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function asCount(value: unknown, what: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`The ${what} must be a non-negative integer, got ${String(value)}`);
+  }
+  return value;
 }
