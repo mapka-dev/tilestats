@@ -67,7 +67,8 @@ export function* decodeMlt(bytes: Uint8Array): Generator<TileFeature> {
       yield {
         layer: name,
         geometry: mltGeometries[geometryVector.geometryType(i)] ?? null,
-        properties };
+        properties,
+      };
     }
   }
 }
