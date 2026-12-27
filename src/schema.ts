@@ -80,7 +80,7 @@ export type AttributeBody =
   | z.infer<typeof NumericBodySchema>
   | z.infer<typeof MixedNumericBodySchema>;
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- the zod type is the inferred one
+// oxlint-disable-next-line typescript/explicit-function-return-type -- the zod type is the inferred one
 function vectorStatsSchema<M extends CountMode, C extends z.ZodType<CountsJSON[M]>>(mode: M, counts: C) {
   const named = { attribute: z.string(), present: counts };
   const attribute = z
